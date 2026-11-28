@@ -20,8 +20,8 @@
   <div class="header">
     <h1>💎 Crystal Hunt</h1>
     <div class="toggle-wrap">
-      <button class="toggle-btn" data-type-select="20">20 stages</button>
-      <button class="toggle-btn" data-type-select="25">25 stages</button>
+      <button class="toggle-btn" id="type20">20 stages</button>
+      <button class="toggle-btn" id="type25">25 stages</button>
     </div>
   </div>
 
@@ -29,18 +29,15 @@
   <div class="card">
     <div class="settings-top">
       <span class="card-title">Time left</span>
-      <span class="end-time-result" data-field="endTime"></span>
+      <span class="end-time-result" id="endTime"></span>
     </div>
     <div class="settings-row">
       <span class="inline-label">Days left:</span>
-      <input type="number" class="narrow" data-control="input" min="0" max="6" value="0" aria-label="Days left">
-      <button class="icon-btn" data-control="apply" title="Apply" aria-label="Apply days">✓</button>
-      <button class="icon-btn" data-control="0">0</button>
-      <button class="icon-btn" data-control="1">1</button>
-      <button class="icon-btn" data-control="2">2</button>
-      <button class="icon-btn" data-control="3">3</button>
-      <button class="icon-btn" data-control="6">6</button>
-      <button class="icon-btn reset" data-control="clear" title="Reset" aria-label="Reset">✕</button>
+      <button class="icon-btn" id="days0">0</button>
+      <button class="icon-btn" id="days1">1</button>
+      <button class="icon-btn" id="days2">2</button>
+      <button class="icon-btn" id="days3">3</button>
+      <button class="icon-btn reset" id="daysClear" title="Reset" aria-label="Reset">✕</button>
     </div>
   </div>
 
@@ -50,18 +47,18 @@
     <div class="progress-fields">
       <div class="inline-field">
         <label for="stage">Stage:</label>
-        <input type="number" id="stage" data-field="stage" min="1" value="1">
+        <input type="number" id="stage" min="1" value="1">
       </div>
       <div class="inline-field">
         <label for="stageEnergy">Energy:</label>
-        <input type="number" id="stageEnergy" data-field="stageEnergy" min="0" value="0">
+        <input type="number" id="stageEnergy" min="0" value="0">
       </div>
     </div>
     <div class="range-block">
       <div class="range-label">Total energy spent</div>
       <div class="range-row">
-        <input type="range" data-field="range" min="0" value="0" aria-label="Total energy spent">
-        <span class="range-val" data-field="rangeValue">0</span>
+        <input type="range" id="range" min="0" value="0" aria-label="Total energy spent">
+        <span class="range-val" id="rangeValue">0</span>
       </div>
     </div>
   </div>
@@ -71,28 +68,28 @@
     <div class="stats-col">
       <div class="stat-item">
         <div class="stat-label">Crystals needed</div>
-        <div class="stat-value" data-stat="remaining">—</div>
+        <div class="stat-value" id="statRemaining">—</div>
         <div class="stat-sub">to complete event</div>
       </div>
       <div class="stat-item">
         <div class="stat-label">From stage rewards</div>
-        <div class="stat-value" data-stat="rewards">—</div>
+        <div class="stat-value" id="statRewards">—</div>
         <div class="stat-sub">energy from stages</div>
       </div>
       <div class="stat-item">
         <div class="stat-label">From timer</div>
-        <div class="stat-value" data-stat="timer">—</div>
-        <div class="stat-sub" data-stat="timerSub">1 per <span data-bind="timerRate">3</span> min.</div>
+        <div class="stat-value" id="statTimer">—</div>
+        <div class="stat-sub" id="statTimerSub"></div>
       </div>
       <div class="stat-item highlight">
         <div class="stat-label">Need to farm</div>
-        <div class="stat-value" data-stat="farm">—</div>
+        <div class="stat-value" id="statFarm">—</div>
         <div class="stat-sub">playing game levels</div>
       </div>
       <div class="stat-item highlight">
         <div class="stat-label">Game levels</div>
-        <div class="stat-value" data-stat="levels">—</div>
-        <div class="stat-sub">avg. ~<span data-bind="avgEnergy">9</span> energy/level</div>
+        <div class="stat-value" id="statLevels">—</div>
+        <div class="stat-sub">avg. ~<span id="avgEnergy"></span> energy/level</div>
       </div>
     </div>
 
@@ -100,8 +97,8 @@
       <div class="table-card">
         <div class="table-wrap">
           <table>
-            <thead data-field="thead"></thead>
-            <tbody data-field="rows"></tbody>
+            <thead><tr><th>#</th><th>💎</th><th>Rewards</th></tr></thead>
+            <tbody id="tableRows"></tbody>
           </table>
         </div>
       </div>

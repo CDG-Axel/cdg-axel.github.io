@@ -1,14 +1,8 @@
 // Shared engine for the HS event calculators (Crystal Hunt, Lightning Lane).
 //
-// A page provides its own markup/palette and includes the module with the event keys in the URL:
+// A page includes the module with the keys of its events in the URL:
 //   <script type="module" src="js/hs-calculators.js?pages=20,25"></script>
-// Without ?pages the module only exports (init, DATA, ...) and does not start.
-// The module binds to elements by data-* attributes (see hs-calculators.md):
-//   [data-type-select="KEY"]   buttons selecting an event type (key of DATA)
-//   [data-control="..."]       days controls: input | apply | 0 | 1 | 2 | 3 | 6 | clear
-//   [data-field="..."]         endTime | vip | stage | stageEnergy | crystals | range | rangeValue | thead | rows
-//   [data-stat="..."]          remaining | rewards | timer | timerSub | farm | levels
-//   [data-bind="..."]          avgEnergy | timerRate  (text constants)
+// and provides markup with the element ids used below.
 //
 // Model: one cumulative axis (crystals = energy spent). An event is a list of
 // thresholds on that axis; reaching a threshold closes a stage and gives its reward.
@@ -20,56 +14,48 @@ const END_HOUR = 11;           // events always end at 11:00 local time of the d
 // crystals — cumulative thresholds; rewards — reward per stage; vip — optional second reward track.
 // view: 'levels' — the 💎 column shows stage width, inputs are stage + energy in stage;
 //       'total'  — the 💎 column shows the cumulative threshold, input is total crystals.
-// controls: which days controls are visible for the event.
+// days: day buttons shown for the event; hasDaysInput: the page also has a field for the number of days.
+// Events on one page share view, vip and hasDaysInput.
 const DATA = {
   '20': {
     storageKey: 'hs_calc_Crystal',
     view: 'levels',
-    controls: ['0', '1', '2', 'clear'],
+    days: [0, 1, 2],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3435, 3795],
     rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Ruby'],
   },
   '25': {
     storageKey: 'hs_calc_Crystal',
     view: 'levels',
-    controls: ['0', '1', '2', '3', 'clear'],
+    days: [0, 1, 2, 3],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3375, 3705, 3915, 4155, 4425, 4755, 5115],
     rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Blue', 40, 50, 60, 70, 'Ruby'],
   },
   'LL': {
     storageKey: 'hs_calc_Lightning',
     view: 'total',
-    controls: ['input', 'apply', '0', '6', 'clear'],
+    days: [0, 6],
+    hasDaysInput: true,
     crystals: [20, 50, 90, 150, 230, 340, 480, 700, 1000, 1400, 1900, 2600, 3500, 4650, 6100, 8100],
     rewards: [10, 20, 30, 40, 50, 60, 'Orange', 80, 90, 110, 130, 'Green', 150, 160, 180, 'Blue'],
     vip: [100, 'Orange', 'Booster', 'Gold', 'Green', 'Booster', 120, 'Blue', 'Booster', 'Gold', 150, 'Blue', 170, 'Gold', 'Ruby', 'Chest'],
   },
 };
 
-const REWARD_DISPLAY = {
-  Green:   { emoji: '🟢', cls: 'reward-green' },
-  Blue:    { emoji: '🔵', cls: 'reward-blue' },
-  Ruby:    { emoji: '🔴', cls: 'reward-ruby' },
-  Orange:  { emoji: '🟠', cls: 'reward-orange' },
-  Gold:    { emoji: '🪙', cls: 'reward-gold' },
-  Booster: { emoji: '🚀', cls: '' },
-  Chest:   { emoji: '🎁', cls: '' },
+// the CSS class of a named reward is 'reward-' + lowercase name (see css/hs-calculators.css)
+const REWARD_EMOJI = {
+  Green: '🟢', Blue: '🔵', Ruby: '🔴', Orange: '🟠', Gold: '🪙', Booster: '🚀', Chest: '🎁',
 };
 
-// ─── Pure calculations ───────────────────────────────────
+// ─── Calculations ────────────────────────────────────────
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const maxCrystals = (ev) => ev.crystals[ev.crystals.length - 1];
+const maxDays = (ev) => Math.max(...ev.days);
 const doneCount = (ev, crystals) => ev.crystals.filter((t) => crystals >= t).length;
 const prevThreshold = (ev, idx) => (idx > 0 ? ev.crystals[idx - 1] : 0);
 const stageWidth = (ev, idx) => ev.crystals[idx] - prevThreshold(ev, idx);
 const numericSum = (arr) => arr.reduce((s, r) => s + (typeof r === 'number' ? r : 0), 0);
-
-// Highest numeric days control of the event (0 if there are none).
-function maxDays(ev) {
-  const nums = ev.controls.filter((c) => /^\d+$/.test(c)).map(Number);
-  return nums.length ? Math.max(...nums) : 0;
-}
 
 // Current stage (1-based) and progress inside it. A finished event stays on its last stage, full.
 function stageInfo(ev, crystals) {
@@ -84,7 +70,7 @@ function crystalsFromStage(ev, stage, inStage) {
 }
 
 // endTimestamp === null → timer-dependent values are null.
-export function calcStats(ev, crystals, vipOn, endTimestamp, now = Date.now()) {
+function calcStats(ev, crystals, vipOn, endTimestamp) {
   const done = doneCount(ev, crystals);
   const remaining = maxCrystals(ev) - crystals;
   let rewards = numericSum(ev.rewards.slice(done));
@@ -92,7 +78,7 @@ export function calcStats(ev, crystals, vipOn, endTimestamp, now = Date.now()) {
 
   if (endTimestamp === null) return { remaining, rewards, timer: null, farm: null, levels: null };
 
-  const minutesLeft = Math.max(0, endTimestamp - now) / 60000;
+  const minutesLeft = Math.max(0, endTimestamp - Date.now()) / 60000;
   const timer = Math.floor(minutesLeft / MINUTES_PER_ENERGY);
   const farm = Math.max(0, remaining - rewards - timer);
   return { remaining, rewards, timer, farm, levels: Math.ceil(farm / AVG_ENERGY) };
@@ -100,7 +86,8 @@ export function calcStats(ev, crystals, vipOn, endTimestamp, now = Date.now()) {
 
 // Nearest 11:00 local time + extraDays. Days are local calendar days, so the browser
 // handles DST of the device's region (and regions without DST) by itself.
-export function computeEndTimestamp(extraDays, now = new Date()) {
+function computeEndTimestamp(extraDays) {
+  const now = new Date();
   const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), END_HOUR, 0, 0, 0);
   if (candidate.getTime() <= now.getTime()) candidate.setDate(candidate.getDate() + 1);
   candidate.setDate(candidate.getDate() + extraDays);
@@ -126,95 +113,114 @@ function formatDateTime(ts) {
 }
 
 function rewardHTML(r) {
-  if (r === undefined) return '—';
   if (typeof r === 'number') return `<span class="reward-energy">⚡ ${r}</span>`;
-  const info = REWARD_DISPLAY[r];
-  return info ? `<span class="reward-color ${info.cls}">${info.emoji} ${r}</span>` : `<span>${r}</span>`;
+  return `<span class="reward-color reward-${r.toLowerCase()}">${REWARD_EMOJI[r]} ${r}</span>`;
 }
 
-// ─── Page binding ────────────────────────────────────────
+// ─── Page ────────────────────────────────────────────────
 
-const DEFAULT_STATE = { type: null, crystals: 0, endTimestamp: null, endDays: null, vip: false };
-
-let types = [];  // event keys available on this page
-let state = {};  // persisted: { type, crystals, endTimestamp, endDays, vip }
-let el = {};     // page elements; any of them may be missing on a page
-let countdownTimer = null;
-
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => [...document.querySelectorAll(sel)];
-const field = (name) => $(`[data-field="${name}"]`);
-const setText = (sel, text) => { const n = $(sel); if (n) n.textContent = text; };
+const byId = (id) => document.getElementById(id);
+const setText = (id, text) => { byId(id).textContent = String(text); };
 const toInt = (v) => Number.parseInt(v, 10);
-const currentEvent = () => DATA[state.type];
 
-// ── storage ──
+const types = new URL(import.meta.url).searchParams.get('pages').split(',');
+const storageKey = DATA[types[0]].storageKey;
+const allDays = [...new Set(types.flatMap((t) => DATA[t].days))];
+
+// Page elements. A page has only the ones its events need: stage/stageEnergy for view 'levels',
+// crystals for 'total', vip for events with vip, daysInput for events with hasDaysInput.
+const rangeInput = byId('range');
+const stageInput = byId('stage');
+const stageEnergyInput = byId('stageEnergy');
+const crystalsInput = byId('crystals');
+const vipCheckbox = byId('vip');
+const daysInput = byId('daysInput');
+const tableRows = byId('tableRows');
+
+// ── state ──
+
+const DEFAULT_STATE = { type: types[0], crystals: 0, endTimestamp: null, endDays: null, vip: false };
+let state = loadState();
+
+const currentEvent = () => DATA[state.type];
+const limitCrystals = (v) => clamp(v, 0, maxCrystals(currentEvent()));
 
 function loadState() {
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(DATA[types[0]].storageKey)) || {}; } catch { /* no storage or bad JSON */ }
+  try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* no storage or bad JSON */ }
   const loaded = { ...DEFAULT_STATE, ...saved };
   if (!types.includes(loaded.type)) loaded.type = types[0];
-  loaded.crystals = clamp(loaded.crystals, 0, maxCrystals(DATA[loaded.type]));
   return loaded;
 }
 
 function saveState() {
-  try { localStorage.setItem(DATA[types[0]].storageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
 }
 
 // ── rendering (reads state, never changes it) ──
 
-// `source` = the control being edited right now; it is not overwritten while the user types.
-function renderProgress(source) {
+// Does not overwrite an input the user is typing in right now.
+function setValue(input, value) {
+  if (document.activeElement !== input) input.value = String(value);
+}
+
+function renderTypes() {
+  if (types.length < 2) return;
+  for (const key of types) byId('type' + key).classList.toggle('active', key === state.type);
+}
+
+function renderDays() {
   const e = currentEvent();
-  const { stage, inStage, width } = stageInfo(e, state.crystals);
-  if (el.range) { el.range.max = String(maxCrystals(e)); if (source !== 'range') el.range.value = String(state.crystals); }
-  if (el.rangeValue) el.rangeValue.textContent = String(state.crystals);
-  if (el.crystals) { el.crystals.max = String(maxCrystals(e)); if (source !== 'crystals') el.crystals.value = String(state.crystals); }
-  if (el.stage) { el.stage.max = String(e.crystals.length); if (source !== 'stage') el.stage.value = String(stage); }
-  if (el.stageEnergy) { el.stageEnergy.max = String(width - 1); if (source !== 'stage') el.stageEnergy.value = String(inStage); }
+  for (const n of allDays) {
+    const button = byId('days' + n);
+    button.hidden = !e.days.includes(n);
+    button.classList.toggle('active', n === state.endDays);
+  }
+  if (e.hasDaysInput) {
+    daysInput.max = String(maxDays(e));
+    if (state.endDays !== null) setValue(daysInput, state.endDays);
+  }
+}
+
+function renderEndTime() {
+  const label = byId('endTime');
+  if (state.endTimestamp === null) { label.textContent = ''; return; }
+  const left = state.endTimestamp - Date.now();
+  label.innerHTML = `<strong>${formatDateTime(state.endTimestamp)}</strong> <span class="countdown">(${formatCountdown(left)})</span>`;
+}
+
+function renderProgress() {
+  const e = currentEvent();
+  rangeInput.max = String(maxCrystals(e));
+  setValue(rangeInput, state.crystals);
+  setText('rangeValue', state.crystals);
+
+  if (e.view === 'total') {
+    crystalsInput.max = String(maxCrystals(e));
+    setValue(crystalsInput, state.crystals);
+  } else {
+    const { stage, inStage, width } = stageInfo(e, state.crystals);
+    stageInput.max = String(e.crystals.length);
+    setValue(stageInput, stage);
+    stageEnergyInput.max = String(width - 1);
+    setValue(stageEnergyInput, inStage);
+  }
 }
 
 function renderStats() {
   const s = calcStats(currentEvent(), state.crystals, state.vip, state.endTimestamp);
   const timed = s.timer !== null;
-  setText('[data-stat="remaining"]', String(s.remaining));
-  setText('[data-stat="rewards"]', String(s.rewards));
-  setText('[data-stat="timer"]', timed ? String(s.timer) : '—');
-  setText('[data-stat="timerSub"]', timed ? `1 per ${MINUTES_PER_ENERGY} min.` : 'Set end time first');
-  setText('[data-stat="farm"]', timed ? String(s.farm) : '—');
-  setText('[data-stat="levels"]', timed ? `~${s.levels}` : '—');
-}
-
-function renderEndTime() {
-  if (!el.endTime) return;
-  if (state.endTimestamp === null) { el.endTime.textContent = ''; return; }
-  const left = state.endTimestamp - Date.now();
-  el.endTime.innerHTML = `<strong>${formatDateTime(state.endTimestamp)}</strong> <span class="countdown">(${formatCountdown(left)})</span>`;
-}
-
-function renderControls() {
-  const e = currentEvent();
-  $$('[data-control]').forEach((c) => {
-    c.hidden = !e.controls.includes(c.dataset.control);
-    c.classList.toggle('active', state.endDays !== null && c.dataset.control === String(state.endDays));
-  });
-  if (el.daysInput) {
-    el.daysInput.max = String(maxDays(e));
-    if (state.endDays !== null) el.daysInput.value = String(state.endDays);
-  }
+  setText('statRemaining', s.remaining);
+  setText('statRewards', s.rewards);
+  setText('statTimer', timed ? s.timer : '—');
+  setText('statTimerSub', timed ? `1 per ${MINUTES_PER_ENERGY} min.` : 'Set end time first');
+  setText('statFarm', timed ? s.farm : '—');
+  setText('statLevels', timed ? `~${s.levels}` : '—');
 }
 
 function renderTable() {
-  if (!el.rows) return;
   const e = currentEvent();
   const done = doneCount(e, state.crystals);
-  const hasVip = Boolean(e.vip);
-
-  if (el.thead) {
-    el.thead.innerHTML = `<tr><th>#</th><th>💎</th><th>Rewards</th>${hasVip ? '<th class="vip-col">⭐ VIP</th>' : ''}</tr>`;
-  }
 
   let html = '';
   for (let i = 0; i < e.crystals.length; i++) {
@@ -224,128 +230,102 @@ function renderTable() {
       + `<td><strong>${i + 1}</strong></td>`
       + `<td class="crystals-col">${crystalsCell}</td>`
       + `<td>${rewardHTML(e.rewards[i])}</td>`
-      + (hasVip ? `<td>${rewardHTML(e.vip[i])}</td>` : '')
+      + (e.vip ? `<td>${rewardHTML(e.vip[i])}</td>` : '')
       + '</tr>';
 
     if (i === done) {
       const { inStage, width } = stageInfo(e, state.crystals);
       const pct = Math.round((inStage / width) * 100);
-      html += `<tr class="current-bar"><td colspan="${hasVip ? 4 : 3}">`
+      html += `<tr class="current-bar"><td colspan="${e.vip ? 4 : 3}">`
         + `<div class="bar-label">${inStage} / ${width}</div>`
         + `<div class="mini-bar"><div class="mini-bar-fill" style="width:${pct}%"></div></div>`
         + '</td></tr>';
     }
   }
-  el.rows.innerHTML = html;
+  tableRows.innerHTML = html;
 }
 
-function renderConstants() {
-  $$('[data-bind="avgEnergy"]').forEach((n) => { n.textContent = String(AVG_ENERGY); });
-  $$('[data-bind="timerRate"]').forEach((n) => { n.textContent = String(MINUTES_PER_ENERGY); });
-}
-
-function renderAll() {
-  $$('[data-type-select]').forEach((b) => b.classList.toggle('active', b.dataset.typeSelect === state.type));
-  if (el.vip) el.vip.checked = state.vip;
-  renderControls();
+function render() {
+  renderTypes();
+  renderDays();
+  renderEndTime();
   renderProgress();
   renderStats();
   renderTable();
-  renderEndTime();
+  if (currentEvent().vip) vipCheckbox.checked = state.vip;
 }
 
-// ── actions (change state, save, re-render) ──
+// ── actions ──
 
 function setType(key) {
-  if (!types.includes(key) || key === state.type) return;
   state.type = key;
-  state.crystals = clamp(state.crystals, 0, maxCrystals(currentEvent()));
+  state.crystals = limitCrystals(state.crystals);
   saveState();
-  renderAll();
+  render();
 }
 
-function setCrystals(crystals, source) {
-  state.crystals = crystals;
+function setCrystals(crystals) {
+  state.crystals = limitCrystals(crystals);
   saveState();
-  renderProgress(source);
-  renderStats();
-  renderTable();
+  render();
 }
 
 function setVip(on) {
   state.vip = on;
   saveState();
-  renderStats();
-}
-
-function startCountdown() {
-  clearInterval(countdownTimer);
-  countdownTimer = null;
-  if (state.endTimestamp === null) return;
-  countdownTimer = setInterval(() => { renderEndTime(); renderStats(); }, 60000);
+  render();
 }
 
 function setEndTime(days) {
-  state.endDays = days === null ? null : clamp(days, 0, maxDays(currentEvent()));
-  state.endTimestamp = days === null ? null : computeEndTimestamp(state.endDays);
+  state.endDays = clamp(days, 0, maxDays(currentEvent()));
+  state.endTimestamp = computeEndTimestamp(state.endDays);
   saveState();
-  startCountdown();
-  renderControls();
-  renderEndTime();
-  renderStats();
+  render();
+}
+
+function clearEndTime() {
+  state.endDays = null;
+  state.endTimestamp = null;
+  saveState();
+  render();
 }
 
 // ── events ──
 
 function bindEvents() {
-  document.addEventListener('click', (e) => {
-    const typeBtn = e.target.closest('[data-type-select]');
-    if (typeBtn) { setType(typeBtn.dataset.typeSelect); return; }
+  const e = currentEvent();
 
-    const ctrl = e.target.closest('button[data-control]');
-    if (!ctrl) return;
-    const name = ctrl.dataset.control;
-    if (name === 'clear') setEndTime(null);
-    else if (name === 'apply') setEndTime(toInt(el.daysInput?.value) || 0);
-    else if (/^\d+$/.test(name)) setEndTime(Number(name));
-  });
+  if (types.length > 1) types.forEach((key) => byId('type' + key).addEventListener('click', () => setType(key)));
 
-  el.vip?.addEventListener('change', () => setVip(el.vip.checked));
+  allDays.forEach((n) => byId('days' + n).addEventListener('click', () => setEndTime(n)));
+  byId('daysClear').addEventListener('click', clearEndTime);
+  if (e.hasDaysInput) byId('daysApply').addEventListener('click', () => setEndTime(toInt(daysInput.value) || 0));
 
-  el.crystals?.addEventListener('input', () => {
-    setCrystals(clamp(toInt(el.crystals.value) || 0, 0, maxCrystals(currentEvent())), 'crystals');
-  });
-  el.range?.addEventListener('input', () => setCrystals(Number(el.range.value), 'range'));
+  if (e.vip) vipCheckbox.addEventListener('change', () => setVip(vipCheckbox.checked));
 
-  const onStageFields = () => {
-    setCrystals(crystalsFromStage(currentEvent(), toInt(el.stage.value) || 1, toInt(el.stageEnergy.value) || 0), 'stage');
-  };
-  el.stage?.addEventListener('input', onStageFields);
-  el.stageEnergy?.addEventListener('input', onStageFields);
+  rangeInput.addEventListener('input', () => setCrystals(Number(rangeInput.value)));
 
-  // when editing is finished, show the normalized values
-  [el.crystals, el.stage, el.stageEnergy].forEach((n) => n?.addEventListener('change', () => renderProgress()));
+  // 'blur' re-renders, so a field that has been left shows its normalized value
+  if (e.view === 'total') {
+    crystalsInput.addEventListener('input', () => setCrystals(toInt(crystalsInput.value) || 0));
+    crystalsInput.addEventListener('blur', render);
+  } else {
+    const fromStageFields = () => setCrystals(crystalsFromStage(currentEvent(), toInt(stageInput.value) || 1, toInt(stageEnergyInput.value) || 0));
+    stageInput.addEventListener('input', fromStageFields);
+    stageInput.addEventListener('blur', render);
+    stageEnergyInput.addEventListener('input', fromStageFields);
+    stageEnergyInput.addEventListener('blur', render);
+  }
 }
 
 // ── start ──
 
-export function init(pageTypes) {
-  types = pageTypes;
-  el = {
-    stage: field('stage'), stageEnergy: field('stageEnergy'), crystals: field('crystals'),
-    range: field('range'), rangeValue: field('rangeValue'),
-    vip: field('vip'), endTime: field('endTime'), thead: field('thead'), rows: field('rows'),
-    daysInput: $('[data-control="input"]'),
-  };
-  state = loadState();
+function init() {
+  state.crystals = limitCrystals(state.crystals);
+  setText('avgEnergy', AVG_ENERGY);
   bindEvents();
-  renderConstants();
-  renderAll();
-  startCountdown();
+  render();
+  setInterval(render, 60000);  // keeps the countdown and the timer energy up to date
 }
 
-export { DATA };
-
-// Module scripts run after the document is parsed, so the page markup is ready here.
-const pages = new URL(import.meta.url).searchParams.get('pages');
-if (pages) init(pages.split(',').map((s) => s.trim()).filter(Boolean));
+init();
