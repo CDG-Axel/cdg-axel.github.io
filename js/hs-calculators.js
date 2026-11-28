@@ -1,6 +1,8 @@
 // Shared engine for the HS event calculators (Crystal Hunt, Lightning Lane).
 //
-// A page provides its own markup/palette and calls init([...eventKeys]).
+// A page provides its own markup/palette and includes the module with the event keys in the URL:
+//   <script type="module" src="js/hs-calculators.js?pages=20,25"></script>
+// Without ?pages the module only exports (init, DATA, ...) and does not start.
 // The module binds to elements by data-* attributes (see hs-calculators.md):
 //   [data-type-select="KEY"]   buttons selecting an event type (key of DATA)
 //   [data-control="..."]       days controls: input | apply | 0 | 1 | 2 | 3 | 6 | clear
@@ -336,3 +338,7 @@ export function init(types) {
 }
 
 export { DATA };
+
+// Module scripts run after the document is parsed, so the page markup is ready here.
+const pages = new URL(import.meta.url).searchParams.get('pages');
+if (pages) init(pages.split(',').map((s) => s.trim()).filter(Boolean));
