@@ -73,20 +73,16 @@ const tableRows = byId('tableRows');
 
 // ─── State ───────────────────────────────────────────────
 
-const DEFAULT_STATE = { type: types[0], crystals: 0, endTimestamp: null, endDays: null, vip: false };
-let state = loadState();
-
-function loadState() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* no storage or bad JSON */ }
-  const loaded = { ...DEFAULT_STATE, ...saved };
-  if (!types.includes(loaded.type)) loaded.type = types[0];
-  return loaded;
+function loadSavedState() {
+  try { return JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { return {}; /* no storage or bad JSON */ }
 }
 
 function saveState() {
   try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
 }
+
+// `type` has no default: it comes from storage and init checks it
+const state = { crystals: 0, endTimestamp: null, endDays: null, vip: false, ...loadSavedState() };
 
 // ─── Calculations (on the current event and state) ───────
 
@@ -324,6 +320,8 @@ function bindEvents() {
 // ─── Start ───────────────────────────────────────────────
 
 function init() {
+  // saved values may not fit the current data
+  if (!types.includes(state.type)) state.type = types[0];
   state.crystals = limitCrystals(state.crystals);
   setText('avgEnergy', AVG_ENERGY);
   bindEvents();
