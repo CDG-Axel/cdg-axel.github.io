@@ -182,13 +182,6 @@ function renderDays() {
   }
 }
 
-function renderEndTime() {
-  const label = byId('endTime');
-  if (state.endTimestamp === null) { label.textContent = ''; return; }
-  const left = state.endTimestamp - Date.now();
-  label.innerHTML = `<strong>${formatDateTime(state.endTimestamp)}</strong> <span class="countdown">(${formatCountdown(left)})</span>`;
-}
-
 function renderProgress() {
   rangeInput.max = String(maxCrystals());
   setValue(rangeInput, state.crystals);
@@ -206,7 +199,16 @@ function renderProgress() {
   }
 }
 
-function renderStats() {
+// Everything that changes with the passage of time: the end time label and the stats.
+function renderTimeDependent() {
+  const endTime = byId('endTime');
+  if (state.endTimestamp === null) {
+    endTime.textContent = '';
+  } else {
+    const left = state.endTimestamp - Date.now();
+    endTime.innerHTML = `<strong>${formatDateTime(state.endTimestamp)}</strong> <span class="countdown">(${formatCountdown(left)})</span>`;
+  }
+
   const s = calcStats();
   const timed = s.timer !== null;
   setText('statRemaining', s.remaining);
@@ -247,9 +249,8 @@ function renderTable() {
 function render() {
   renderTypes();
   renderDays();
-  renderEndTime();
   renderProgress();
-  renderStats();
+  renderTimeDependent();
   renderTable();
   if (currentEvent().vip) vipCheckbox.checked = state.vip;
 }
@@ -326,7 +327,7 @@ function init() {
   setText('avgEnergy', AVG_ENERGY);
   bindEvents();
   render();
-  setInterval(render, 60000);  // keeps the countdown and the timer energy up to date
+  setInterval(renderTimeDependent, 5000);  // keeps the countdown and the timer energy up to date
 }
 
 init();
