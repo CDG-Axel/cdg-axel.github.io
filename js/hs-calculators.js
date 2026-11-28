@@ -47,38 +47,80 @@ const REWARD_EMOJI = {
   Green: '🟢', Blue: '🔵', Ruby: '🔴', Orange: '🟠', Gold: '🪙', Booster: '🚀', Chest: '🎁',
 };
 
-// ─── Calculations ────────────────────────────────────────
+// ─── Utilities ───────────────────────────────────────────
 
+const byId = (id) => document.getElementById(id);
+const setText = (id, text) => { byId(id).textContent = String(text); };
+const toInt = (v) => Number.parseInt(v, 10);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const maxCrystals = (ev) => ev.crystals[ev.crystals.length - 1];
-const maxDays = (ev) => Math.max(...ev.days);
-const doneCount = (ev, crystals) => ev.crystals.filter((t) => crystals >= t).length;
-const prevThreshold = (ev, idx) => (idx > 0 ? ev.crystals[idx - 1] : 0);
-const stageWidth = (ev, idx) => ev.crystals[idx] - prevThreshold(ev, idx);
 const numericSum = (arr) => arr.reduce((s, r) => s + (typeof r === 'number' ? r : 0), 0);
 
+// ─── Page ────────────────────────────────────────────────
+
+const types = new URL(import.meta.url).searchParams.get('pages').split(',');
+const storageKey = DATA[types[0]].storageKey;
+const allDays = [...new Set(types.flatMap((t) => DATA[t].days))];
+
+// Page elements. A page has only the ones its events need: stage/stageEnergy for view 'levels',
+// crystals for 'total', vip for events with vip, daysInput for events with hasDaysInput.
+const rangeInput = byId('range');
+const stageInput = byId('stage');
+const stageEnergyInput = byId('stageEnergy');
+const crystalsInput = byId('crystals');
+const vipCheckbox = byId('vip');
+const daysInput = byId('daysInput');
+const tableRows = byId('tableRows');
+
+// ─── State ───────────────────────────────────────────────
+
+const DEFAULT_STATE = { type: types[0], crystals: 0, endTimestamp: null, endDays: null, vip: false };
+let state = loadState();
+
+function loadState() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* no storage or bad JSON */ }
+  const loaded = { ...DEFAULT_STATE, ...saved };
+  if (!types.includes(loaded.type)) loaded.type = types[0];
+  return loaded;
+}
+
+function saveState() {
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
+}
+
+// ─── Calculations (on the current event and state) ───────
+
+const currentEvent = () => DATA[state.type];
+const maxCrystals = () => currentEvent().crystals.at(-1);
+const maxDays = () => Math.max(...currentEvent().days);
+const limitCrystals = (v) => clamp(v, 0, maxCrystals());
+const doneCount = () => currentEvent().crystals.filter((t) => state.crystals >= t).length;
+const prevThreshold = (idx) => (idx > 0 ? currentEvent().crystals[idx - 1] : 0);
+const stageWidth = (idx) => currentEvent().crystals[idx] - prevThreshold(idx);
+
 // Current stage (1-based) and progress inside it. A finished event stays on its last stage, full.
-function stageInfo(ev, crystals) {
-  const idx = Math.min(doneCount(ev, crystals), ev.crystals.length - 1);
-  return { stage: idx + 1, inStage: crystals - prevThreshold(ev, idx), width: stageWidth(ev, idx) };
+function stageInfo() {
+  const idx = Math.min(doneCount(), currentEvent().crystals.length - 1);
+  return { stage: idx + 1, inStage: state.crystals - prevThreshold(idx), width: stageWidth(idx) };
 }
 
 // Total crystals for a (stage, energy in stage) pair; energy is kept inside the stage.
-function crystalsFromStage(ev, stage, inStage) {
-  const idx = clamp(stage, 1, ev.crystals.length) - 1;
-  return prevThreshold(ev, idx) + clamp(inStage, 0, stageWidth(ev, idx) - 1);
+function crystalsFromStage(stage, inStage) {
+  const idx = clamp(stage, 1, currentEvent().crystals.length) - 1;
+  return prevThreshold(idx) + clamp(inStage, 0, stageWidth(idx) - 1);
 }
 
-// endTimestamp === null → timer-dependent values are null.
-function calcStats(ev, crystals, vipOn, endTimestamp) {
-  const done = doneCount(ev, crystals);
-  const remaining = maxCrystals(ev) - crystals;
-  let rewards = numericSum(ev.rewards.slice(done));
-  if (vipOn && ev.vip) rewards += numericSum(ev.vip.slice(done));
+// Without an end time the timer-dependent values are null.
+function calcStats() {
+  const e = currentEvent();
+  const done = doneCount();
+  const remaining = maxCrystals() - state.crystals;
+  let rewards = numericSum(e.rewards.slice(done));
+  if (state.vip && e.vip) rewards += numericSum(e.vip.slice(done));
 
-  if (endTimestamp === null) return { remaining, rewards, timer: null, farm: null, levels: null };
+  if (state.endTimestamp === null) return { remaining, rewards, timer: null, farm: null, levels: null };
 
-  const minutesLeft = Math.max(0, endTimestamp - Date.now()) / 60000;
+  const minutesLeft = Math.max(0, state.endTimestamp - Date.now()) / 60000;
   const timer = Math.floor(minutesLeft / MINUTES_PER_ENERGY);
   const farm = Math.max(0, remaining - rewards - timer);
   return { remaining, rewards, timer, farm, levels: Math.ceil(farm / AVG_ENERGY) };
@@ -93,6 +135,8 @@ function computeEndTimestamp(extraDays) {
   candidate.setDate(candidate.getDate() + extraDays);
   return candidate.getTime();
 }
+
+// ─── Formatting ──────────────────────────────────────────
 
 function formatCountdown(ms) {
   if (ms <= 0) return 'event ended';
@@ -117,47 +161,7 @@ function rewardHTML(r) {
   return `<span class="reward-color reward-${r.toLowerCase()}">${REWARD_EMOJI[r]} ${r}</span>`;
 }
 
-// ─── Page ────────────────────────────────────────────────
-
-const byId = (id) => document.getElementById(id);
-const setText = (id, text) => { byId(id).textContent = String(text); };
-const toInt = (v) => Number.parseInt(v, 10);
-
-const types = new URL(import.meta.url).searchParams.get('pages').split(',');
-const storageKey = DATA[types[0]].storageKey;
-const allDays = [...new Set(types.flatMap((t) => DATA[t].days))];
-
-// Page elements. A page has only the ones its events need: stage/stageEnergy for view 'levels',
-// crystals for 'total', vip for events with vip, daysInput for events with hasDaysInput.
-const rangeInput = byId('range');
-const stageInput = byId('stage');
-const stageEnergyInput = byId('stageEnergy');
-const crystalsInput = byId('crystals');
-const vipCheckbox = byId('vip');
-const daysInput = byId('daysInput');
-const tableRows = byId('tableRows');
-
-// ── state ──
-
-const DEFAULT_STATE = { type: types[0], crystals: 0, endTimestamp: null, endDays: null, vip: false };
-let state = loadState();
-
-const currentEvent = () => DATA[state.type];
-const limitCrystals = (v) => clamp(v, 0, maxCrystals(currentEvent()));
-
-function loadState() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* no storage or bad JSON */ }
-  const loaded = { ...DEFAULT_STATE, ...saved };
-  if (!types.includes(loaded.type)) loaded.type = types[0];
-  return loaded;
-}
-
-function saveState() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
-}
-
-// ── rendering (reads state, never changes it) ──
+// ─── Rendering (reads state, never changes it) ───────────
 
 // Does not overwrite an input the user is typing in right now.
 function setValue(input, value) {
@@ -177,7 +181,7 @@ function renderDays() {
     button.classList.toggle('active', n === state.endDays);
   }
   if (e.hasDaysInput) {
-    daysInput.max = String(maxDays(e));
+    daysInput.max = String(maxDays());
     if (state.endDays !== null) setValue(daysInput, state.endDays);
   }
 }
@@ -190,17 +194,16 @@ function renderEndTime() {
 }
 
 function renderProgress() {
-  const e = currentEvent();
-  rangeInput.max = String(maxCrystals(e));
+  rangeInput.max = String(maxCrystals());
   setValue(rangeInput, state.crystals);
   setText('rangeValue', state.crystals);
 
-  if (e.view === 'total') {
-    crystalsInput.max = String(maxCrystals(e));
+  if (currentEvent().view === 'total') {
+    crystalsInput.max = String(maxCrystals());
     setValue(crystalsInput, state.crystals);
   } else {
-    const { stage, inStage, width } = stageInfo(e, state.crystals);
-    stageInput.max = String(e.crystals.length);
+    const { stage, inStage, width } = stageInfo();
+    stageInput.max = String(currentEvent().crystals.length);
     setValue(stageInput, stage);
     stageEnergyInput.max = String(width - 1);
     setValue(stageEnergyInput, inStage);
@@ -208,7 +211,7 @@ function renderProgress() {
 }
 
 function renderStats() {
-  const s = calcStats(currentEvent(), state.crystals, state.vip, state.endTimestamp);
+  const s = calcStats();
   const timed = s.timer !== null;
   setText('statRemaining', s.remaining);
   setText('statRewards', s.rewards);
@@ -220,12 +223,12 @@ function renderStats() {
 
 function renderTable() {
   const e = currentEvent();
-  const done = doneCount(e, state.crystals);
+  const done = doneCount();
 
   let html = '';
   for (let i = 0; i < e.crystals.length; i++) {
     const cls = i < done ? 'done' : i === done ? 'current-main' : i === done + 1 ? 'after-current' : '';
-    const crystalsCell = e.view === 'levels' ? stageWidth(e, i) : e.crystals[i];
+    const crystalsCell = e.view === 'levels' ? stageWidth(i) : e.crystals[i];
     html += `<tr class="${cls}">`
       + `<td><strong>${i + 1}</strong></td>`
       + `<td class="crystals-col">${crystalsCell}</td>`
@@ -234,7 +237,7 @@ function renderTable() {
       + '</tr>';
 
     if (i === done) {
-      const { inStage, width } = stageInfo(e, state.crystals);
+      const { inStage, width } = stageInfo();
       const pct = Math.round((inStage / width) * 100);
       html += `<tr class="current-bar"><td colspan="${e.vip ? 4 : 3}">`
         + `<div class="bar-label">${inStage} / ${width}</div>`
@@ -255,7 +258,7 @@ function render() {
   if (currentEvent().vip) vipCheckbox.checked = state.vip;
 }
 
-// ── actions ──
+// ─── Actions ─────────────────────────────────────────────
 
 function setType(key) {
   state.type = key;
@@ -277,7 +280,7 @@ function setVip(on) {
 }
 
 function setEndTime(days) {
-  state.endDays = clamp(days, 0, maxDays(currentEvent()));
+  state.endDays = clamp(days, 0, maxDays());
   state.endTimestamp = computeEndTimestamp(state.endDays);
   saveState();
   render();
@@ -290,7 +293,7 @@ function clearEndTime() {
   render();
 }
 
-// ── events ──
+// ─── Events ──────────────────────────────────────────────
 
 function bindEvents() {
   const e = currentEvent();
@@ -310,7 +313,7 @@ function bindEvents() {
     crystalsInput.addEventListener('input', () => setCrystals(toInt(crystalsInput.value) || 0));
     crystalsInput.addEventListener('blur', render);
   } else {
-    const fromStageFields = () => setCrystals(crystalsFromStage(currentEvent(), toInt(stageInput.value) || 1, toInt(stageEnergyInput.value) || 0));
+    const fromStageFields = () => setCrystals(crystalsFromStage(toInt(stageInput.value) || 1, toInt(stageEnergyInput.value) || 0));
     stageInput.addEventListener('input', fromStageFields);
     stageInput.addEventListener('blur', render);
     stageEnergyInput.addEventListener('input', fromStageFields);
@@ -318,7 +321,7 @@ function bindEvents() {
   }
 }
 
-// ── start ──
+// ─── Start ───────────────────────────────────────────────
 
 function init() {
   state.crystals = limitCrystals(state.crystals);
