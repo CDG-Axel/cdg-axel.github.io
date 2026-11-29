@@ -1,9 +1,12 @@
-// Regression tests for the HS calculators (Playwright). Run from the project root:  node tests/hs-calc-autotest.js <dir with reference pages>
-// Needs: npm i playwright (+ its Chromium). The reference pages (copies of the pages BEFORE a change) are taken from the argument;
-// the numbers of the new pages are compared with them. hs-calc-autotest.json is an independent copy of the event tables.
+// Regression tests for the HS calculators (Playwright; needs `npm i playwright` and its Chromium). From the project root:
+//   node tests/hs-calc-autotest.js            run all checks; prints only failures and a summary, exit code 1 on failure
+//   node tests/hs-calc-autotest.js --record   the same, and rewrite the golden numbers from the CURRENT pages
+// hs-calc-autotest.json holds golden "remaining"/"rewards" per scenario and sample point (first taken from the original
+// pre-refactor pages). Record only after an intentional change of event data or formulas, and review the printed diff.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
-const S = __dirname, OLD = path.resolve(process.argv[2]), OUT = require('os').tmpdir();
+const S = __dirname, OUT = require('os').tmpdir(), RECORD = process.argv.includes('--record');
+const GOLDEN_FILE = path.join(S, 'hs-calc-autotest.json');
 function serve(root, port) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   return new Promise(res => {
@@ -14,13 +17,17 @@ function serve(root, port) {
     }).listen(port, () => res(srv));
   });
 }
-const D = require('./hs-calc-autotest.json');
-let fails = 0;
-const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '  ' + extra)); };
+const golden = JSON.parse(fs.readFileSync(GOLDEN_FILE, 'utf8'));
+let total = 0, fails = 0;
+const check = (name, ok, extra = '') => { total++; if (!ok) { fails++; console.log('FAIL ' + name + '  ' + extra); } };
+
+// one scenario = one line, one sample = one line: a re-recorded file gives a readable diff
+const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
+  `    {"name": ${JSON.stringify(s.name)}, "page": ${JSON.stringify(s.page)}, "type": ${JSON.stringify(s.type)}, "vip": ${s.vip}, "samples": [\n`
+  + s.samples.map(x => `      ${JSON.stringify(x)}`).join(',\n') + '\n    ]}').join(',\n') + '\n  ]\n}\n';
 
 (async () => {
   const sNew = await serve(path.resolve(S, '..'), 8765);
-  const sOld = await serve(OLD, 8766);
   const browser = await chromium.launch();
   const mk = async (tz = 'Europe/Helsinki', vp = { width: 1100, height: 900 }) => {
     const ctx = await browser.newContext({ timezoneId: tz, viewport: vp });
@@ -32,48 +39,26 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'P
   };
   const txt = (page, sel) => page.locator(sel).first().textContent();
 
-  // ---------- compare with old versions ----------
-  for (const type of ['20', '25']) {
-    const th = D[type].crystals;
-    const samples = [0, 1, 59, 60, 61, 134, 135, 1000, th[th.length - 2], th[th.length - 1] - 1];
-    const o = await mk(), n = await mk();
-    await o.page.goto('http://localhost:8766/crystal-hunt-calc.html');
-    await n.page.goto('http://localhost:8765/crystal-hunt-calc.html');
-    await o.page.click(type === '20' ? '#btn20' : '#btn25');
-    await n.page.click(`#type${type}`);
-    let bad = [];
-    for (const c of samples) {
-      const lvl = th.filter(t => c >= t).length + 1, inLvl = c - (lvl > 1 ? th[lvl - 2] : 0);
-      await o.page.fill('#curLevel', String(lvl)); await o.page.fill('#curEnergy', String(inLvl));
-      await n.page.fill('#range', String(c));
-      const oldT = await txt(o.page, '#statTotal'), oldR = await txt(o.page, '#statRewards');
-      const newT = await txt(n.page, '#statRemaining'), newR = await txt(n.page, '#statRewards');
-      if (oldT !== newT || oldR !== newR) bad.push(`c=${c}: old ${oldT}/${oldR} new ${newT}/${newR}`);
-    }
-    check(`CH ${type}: remaining/rewards match old version (${samples.length} samples)`, bad.length === 0, bad.join('; '));
-    check(`CH ${type}: no JS errors`, n.errs.length === 0 && o.errs.length === 0, n.errs.join('|'));
-    await o.ctx.close(); await n.ctx.close();
-  }
-  {
-    const th = D.LL.crystals;
-    const samples = [0, 19, 20, 49, 50, 89, 1000, 8099, 8100];
-    for (const vip of [false, true]) {
-      const o = await mk(), n = await mk();
-      await o.page.goto('http://localhost:8766/lightning-lane-calc.html');
-      await n.page.goto('http://localhost:8765/lightning-lane-calc.html');
-      if (vip) { await o.page.evaluate(() => document.getElementById('vipCheck').click()); await n.page.evaluate(() => document.querySelector('#vip').click()); }
-      let bad = [];
-      for (const c of samples) {
-        await o.page.fill('#curCrystals', String(c));
-        await n.page.fill('#crystals', String(c));
-        const oldT = await txt(o.page, '#statTotal'), oldR = await txt(o.page, '#statRewards');
-        const newT = await txt(n.page, '#statRemaining'), newR = await txt(n.page, '#statRewards');
-        if (oldT !== newT || oldR !== newR) bad.push(`c=${c}: old ${oldT}/${oldR} new ${newT}/${newR}`);
+  // ---------- golden numbers: remaining / rewards at the sample points ----------
+  for (const sc of golden.scenarios) {
+    const { ctx, page, errs } = await mk();
+    await page.goto('http://localhost:8765/' + sc.page);
+    if (sc.type !== null) await page.click(`#type${sc.type}`);
+    if (sc.vip) await page.click('#vip + .vip-check');
+    const input = sc.type !== null ? '#range' : '#crystals';
+    const bad = [];
+    for (const x of sc.samples) {
+      await page.fill(input, String(x.crystals));
+      const got = { remaining: Number(await txt(page, '#statRemaining')), rewards: Number(await txt(page, '#statRewards')) };
+      if (got.remaining !== x.remaining || got.rewards !== x.rewards) {
+        bad.push(`c=${x.crystals}: golden ${x.remaining}/${x.rewards} got ${got.remaining}/${got.rewards}`);
+        if (RECORD) Object.assign(x, got);
       }
-      check(`LL vip=${vip}: remaining/rewards match old version`, bad.length === 0, bad.join('; '));
-      check(`LL vip=${vip}: no JS errors`, n.errs.length === 0, n.errs.join('|'));
-      await o.ctx.close(); await n.ctx.close();
     }
+    check(`${sc.name}: remaining/rewards match golden (${sc.samples.length} samples)`, RECORD || bad.length === 0, bad.join('; '));
+    check(`${sc.name}: no JS errors`, errs.length === 0, errs.join('|'));
+    if (RECORD && bad.length) console.log(`RECORDED ${sc.name}:\n  ${bad.join('\n  ')}`);
+    await ctx.close();
   }
 
   // ---------- new-page behaviour ----------
@@ -94,10 +79,10 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'P
     check('LL: finished event => all rows done, no current row', await page.evaluate(() => !document.querySelector('.current-main') && document.querySelectorAll('tr.done').length === 16));
     check('LL: finished => remaining 0, rewards 0', (await txt(page, '#statRemaining')) === '0' && (await txt(page, '#statRewards')) === '0');
     await page.fill('#crystals', '44');
-    // days -> 11:00 local
+    // days -> 08:00 UTC
     await page.click('#days6');
-    const et = await txt(page, '#endTime');
-    check('LL: end time is 11:00 (Helsinki): ' + et.trim(), / 11:00 /.test(et));
+    const endTs = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endTimestamp;
+    check('LL: end moment is 08:00:00 UTC', new Date(endTs).toISOString().slice(11) === '08:00:00.000Z', new Date(endTs).toISOString());
     const timer = Number(await txt(page, '#statTimer')), rem = Number(await txt(page, '#statRemaining')),
       rew = Number(await txt(page, '#statRewards')), farm = Number(await txt(page, '#statFarm')), lv = await txt(page, '#statLevels');
     check('LL: farm = max(0, remaining - rewards - timer); levels = ceil(farm/9)', farm === Math.max(0, rem - rew - timer) && lv === `~${Math.ceil(farm / 9)}`, `${rem} ${rew} ${timer} ${farm} ${lv}`);
@@ -113,7 +98,7 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'P
     await page.reload();
     const st = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning')));
     check('LL: state persisted under hs_calc_Lightning', st.crystals === 44 && st.endDays === 6 && st.vip === true, JSON.stringify(st));
-    check('LL: state restored after reload', (await page.locator('#crystals').inputValue()) === '44' && await page.locator('#vip').isChecked() && (await txt(page, '#endTime')).includes('11:00'));
+    check('LL: state restored after reload', (await page.locator('#crystals').inputValue()) === '44' && await page.locator('#vip').isChecked() && (await txt(page, '#endTime')).trim() !== '');
     check('LL: no JS errors', errs.length === 0, errs.join('|'));
     await page.screenshot({ path: OUT + '/ll-desktop.png', fullPage: true });
     await ctx.close();
@@ -144,31 +129,49 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'P
     await page.click('#type20');
     check('CH: switching 25→20 clamps crystals to 3795', (await page.locator('#range').inputValue()) === '3795');
     await page.click('#days2');
-    const et = await txt(page, '#endTime');
-    check('CH: end time is 11:00 (Moscow): ' + et.trim(), / 11:00 /.test(et));
+    const endTsCH = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Crystal'))).endTimestamp;
+    check('CH: end moment is 08:00:00 UTC', new Date(endTsCH).toISOString().slice(11) === '08:00:00.000Z', new Date(endTsCH).toISOString());
     await page.reload();
     const st = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Crystal')));
     check('CH: one key hs_calc_Crystal holds type+progress', st.type === '20' && st.crystals === 3795, JSON.stringify(st));
     check('CH: no JS errors', errs.length === 0, errs.join('|'));
     await ctx.close();
   }
-  // DST / "nearest 11:00": the page clock is set with page.clock, the check goes through the real UI
+  // End moment = nearest 08:00 UTC + N·24h, whatever the device's time zone (and its DST) is. The page clock is set with page.clock.
   {
-    const cases = [
-      ['Europe/Helsinki', '2026-03-25T12:00:00+02:00', 6, '01.04.2026 11:00'], // clocks go forward on Mar 29
-      ['Europe/Helsinki', '2026-10-22T12:00:00+03:00', 6, '29.10.2026 11:00'], // clocks go back on Oct 25 (12:00 → count from tomorrow)
-      ['Europe/Helsinki', '2026-11-28T09:00:00+02:00', 0, '28.11.2026 11:00'], // before 11:00 → today
-      ['Europe/Helsinki', '2026-11-28T11:00:00+02:00', 0, '29.11.2026 11:00'], // exactly 11:00 → tomorrow
-      ['Europe/Moscow',   '2026-03-25T12:00:00+03:00', 6, '01.04.2026 11:00'],
-      ['Europe/Moscow',   '2026-10-22T12:00:00+03:00', 6, '29.10.2026 11:00'],
+    const cases = [  // [time zone, now (UTC), days, expected end moment (UTC)]
+      ['Europe/Helsinki',    '2026-11-28T07:59:00Z', 0, '2026-11-28T08:00:00.000Z'],  // before 08:00 → today
+      ['Europe/Helsinki',    '2026-11-28T08:00:00Z', 0, '2026-11-29T08:00:00.000Z'],  // exactly 08:00 → tomorrow
+      ['Europe/Helsinki',    '2026-03-25T12:00:00Z', 6, '2026-04-01T08:00:00.000Z'],  // Helsinki clocks go forward on Mar 29
+      ['Europe/Helsinki',    '2026-10-22T12:00:00Z', 6, '2026-10-29T08:00:00.000Z'],  // Helsinki clocks go back on Oct 25
+      ['America/Los_Angeles', '2026-03-05T12:00:00Z', 6, '2026-03-12T08:00:00.000Z'], // US clocks go forward on Mar 8
+      ['Europe/Moscow',      '2026-10-22T12:00:00Z', 6, '2026-10-29T08:00:00.000Z'],  // no DST at all
     ];
     for (const [tz, now, days, expected] of cases) {
       const { ctx, page } = await mk(tz);
       await page.clock.install({ time: new Date(now) });
       await page.goto('http://localhost:8765/lightning-lane-calc.html');
       await page.click(days === 0 ? '#days0' : '#days6');
+      const ts = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endTimestamp;
+      check(`end moment ${tz} ${now.slice(0, 16)} +${days}d`, new Date(ts).toISOString() === expected, `got ${new Date(ts).toISOString()}, expected ${expected}`);
+      await ctx.close();
+    }
+  }
+  // The end moment is shown in the device's local time (08:00 UTC = 11:00 in UTC+3, 10:00 in UTC+2)
+  {
+    const cases = [
+      ['Europe/Moscow',   '2026-11-28T00:00:00Z', '28.11.2026 11:00'],
+      ['Europe/Helsinki', '2026-11-28T00:00:00Z', '28.11.2026 10:00'],  // winter, UTC+2
+      ['Europe/Helsinki', '2026-07-10T00:00:00Z', '10.07.2026 11:00'],  // summer, UTC+3
+      ['Europe/Berlin',   '2026-11-28T00:00:00Z', '28.11.2026 09:00'],
+    ];
+    for (const [tz, now, expected] of cases) {
+      const { ctx, page } = await mk(tz);
+      await page.clock.install({ time: new Date(now) });
+      await page.goto('http://localhost:8765/lightning-lane-calc.html');
+      await page.click('#days0');
       const shown = (await txt(page, '#endTime')).trim();
-      check(`clock ${tz} ${now.slice(0, 16)} +${days}d → ${shown.slice(0, 16)}`, shown.startsWith(expected), `expected ${expected}`);
+      check(`shown end time ${tz} ${now.slice(0, 10)}`, shown.startsWith(expected), `got "${shown}", expected ${expected}`);
       await ctx.close();
     }
   }
@@ -206,6 +209,8 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'P
     await page.screenshot({ path: `${OUT}/ch-desktop.png`, fullPage: true });
     await ctx.close();
   }
-  await browser.close(); sNew.close(); sOld.close();
-  console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+  await browser.close(); sNew.close();
+  if (RECORD) { fs.writeFileSync(GOLDEN_FILE, formatGolden(golden)); console.log('golden recorded: ' + GOLDEN_FILE); }
+  console.log(fails ? `${fails} of ${total} FAILED` : `${total}/${total} OK`);
+  process.exit(fails ? 1 : 0);
 })();

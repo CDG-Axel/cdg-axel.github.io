@@ -9,7 +9,8 @@
 
 const AVG_ENERGY = 9;          // average energy per game level
 const MINUTES_PER_ENERGY = 3;  // timer bonus: 1 energy per 3 minutes
-const END_HOUR = 11;           // events always end at 11:00 local time of the device
+const END_HOUR_UTC = 8;        // events always end at 08:00 UTC (the same moment for every player)
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // crystals — cumulative thresholds; rewards — reward per stage; vip — optional second reward track.
 // view: 'levels' — the 💎 column shows stage width, inputs are stage + energy in stage;
@@ -122,14 +123,13 @@ function calcStats() {
   return { remaining, rewards, timer, farm, levels: Math.ceil(farm / AVG_ENERGY) };
 }
 
-// Nearest 11:00 local time + extraDays. Days are local calendar days, so the browser
-// handles DST of the device's region (and regions without DST) by itself.
+// Nearest 08:00 UTC + extraDays. UTC has no DST, so a day is always 24 hours;
+// the device's time zone only affects how the moment is displayed.
 function computeEndTimestamp(extraDays) {
   const now = new Date();
-  const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), END_HOUR, 0, 0, 0);
-  if (candidate.getTime() <= now.getTime()) candidate.setDate(candidate.getDate() + 1);
-  candidate.setDate(candidate.getDate() + extraDays);
-  return candidate.getTime();
+  let end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), END_HOUR_UTC);
+  if (end <= now.getTime()) end += MS_PER_DAY;
+  return end + extraDays * MS_PER_DAY;
 }
 
 // ─── Formatting ──────────────────────────────────────────
