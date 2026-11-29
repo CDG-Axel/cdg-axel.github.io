@@ -89,6 +89,10 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     check('LL: days button 6 highlighted', await page.locator('#days6').evaluate(n => n.classList.contains('active')));
     await page.fill('#daysInput', '3'); await page.click('#daysApply');
     check('LL: input+apply sets 3 days', (await page.locator('#daysInput').inputValue()) === '3' && JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endDays === 3);
+    await page.fill('#daysInput', '2'); await page.press('#daysInput', 'Enter');
+    check('LL: Enter in the days field applies it and leaves the field', JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endDays === 2 && await page.evaluate(() => document.activeElement.id !== 'daysInput'));
+    await page.fill('#crystals', '44'); await page.press('#crystals', 'Enter');
+    check('LL: Enter leaves the crystals field', await page.evaluate(() => document.activeElement.id !== 'crystals'));
     await page.click('#daysClear');
     check('LL: clear removes end time, timer stats show —', (await txt(page, '#endTime')).trim() === '' && (await txt(page, '#statFarm')) === '—');
     // VIP + persistence
@@ -119,6 +123,8 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     check('CH: emptied stage field is not refilled while focused', (await page.locator('#stage').inputValue()) === '');
     await page.press('#stage', 'Tab');
     check('CH: stage field normalized on blur', (await page.locator('#stage').inputValue()) === '1');
+    await page.fill('#stage', ''); await page.press('#stage', 'Enter');
+    check('CH: Enter leaves the stage field and normalizes it', (await page.locator('#stage').inputValue()) === '1' && await page.evaluate(() => document.activeElement.id !== 'stage'));
     await page.fill('#stageEnergy', '9999'); await page.press('#stageEnergy', 'Tab');
     check('CH: energy clamped to stage width-1 on blur (59)', (await page.locator('#stageEnergy').inputValue()) === '59');
     await page.fill('#range', '135');

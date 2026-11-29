@@ -3,8 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
 <title>Lightning Lane Calculator</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Nunito:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/hs-calculators.css">
 <style>
@@ -14,7 +17,7 @@
   }
 </style>
 </head>
-<body>
+<body data-pages="LL">
 <div class="app">
 
   <div class="header">
@@ -29,7 +32,7 @@
     </div>
     <div class="settings-row">
       <span class="inline-label">Days left:</span>
-      <input type="number" class="narrow" id="daysInput" min="0" max="6" value="0" aria-label="Days left">
+      <input type="number" class="narrow" id="daysInput" min="0" max="6" value="0" aria-label="Days left" enterkeyhint="done">
       <button class="icon-btn" id="daysApply" title="Apply" aria-label="Apply days">✓</button>
       <button class="icon-btn" id="days0">0</button>
       <button class="icon-btn" id="days6">6</button>
@@ -49,7 +52,7 @@
     <div class="progress-fields">
       <div class="inline-field">
         <label for="crystals">Crystals:</label>
-        <input type="number" class="wide" id="crystals" min="0" value="0">
+        <input type="number" class="wide" id="crystals" min="0" value="0" enterkeyhint="done">
       </div>
     </div>
     <div class="range-block">
@@ -102,6 +105,6 @@
   </div>
 
 </div>
-<script type="module" src="js/hs-calculators.js?pages=LL"></script>
+<script type="module" src="js/hs-calculators.js"></script>
 </body>
 </html>

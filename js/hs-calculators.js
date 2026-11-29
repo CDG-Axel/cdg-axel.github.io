@@ -1,7 +1,7 @@
 // Shared engine for the HS event calculators (Crystal Hunt, Lightning Lane).
 //
-// A page includes the module with the keys of its events in the URL:
-//   <script type="module" src="js/hs-calculators.js?pages=20,25"></script>
+// A page lists the keys of its events in the body attribute and includes the module:
+//   <body data-pages="20,25"> ... <script type="module" src="js/hs-calculators.js"></script>
 // and provides markup with the element ids used below.
 //
 // Model: one cumulative axis (crystals = energy spent). An event is a list of
@@ -13,21 +13,21 @@ const END_HOUR_UTC = 8;        // events always end at 08:00 UTC (the same momen
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // crystals — cumulative thresholds; rewards — reward per stage; vip — optional second reward track.
-// view: 'levels' — the 💎 column shows stage width, inputs are stage + energy in stage;
+// view: 'stages' — the 💎 column shows stage width, inputs are stage + energy in stage;
 //       'total'  — the 💎 column shows the cumulative threshold, input is total crystals.
 // days: day buttons shown for the event; hasDaysInput: the page also has a field for the number of days.
 // Events on one page share view, vip and hasDaysInput.
 const DATA = {
   '20': {
     storageKey: 'hs_calc_Crystal',
-    view: 'levels',
+    view: 'stages',
     days: [0, 1, 2],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3435, 3795],
     rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Ruby'],
   },
   '25': {
     storageKey: 'hs_calc_Crystal',
-    view: 'levels',
+    view: 'stages',
     days: [0, 1, 2, 3],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3375, 3705, 3915, 4155, 4425, 4755, 5115],
     rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Blue', 40, 50, 60, 70, 'Ruby'],
@@ -58,11 +58,11 @@ const numericSum = (arr) => arr.reduce((s, r) => s + (typeof r === 'number' ? r 
 
 // ─── Page ────────────────────────────────────────────────
 
-const types = new URL(import.meta.url).searchParams.get('pages').split(',');
+const types = document.body.dataset.pages.split(',');
 const storageKey = DATA[types[0]].storageKey;
 const allDays = [...new Set(types.flatMap((t) => DATA[t].days))];
 
-// Page elements. A page has only the ones its events need: stage/stageEnergy for view 'levels',
+// Page elements. A page has only the ones its events need: stage/stageEnergy for view 'stages',
 // crystals for 'total', vip for events with vip, daysInput for events with hasDaysInput.
 const rangeInput = byId('range');
 const stageInput = byId('stage');
@@ -154,7 +154,7 @@ function formatDateTime(ts) {
 
 function rewardHTML(r) {
   if (typeof r === 'number') return `<span class="reward-energy">⚡ ${r}</span>`;
-  return `<span class="reward-color reward-${r.toLowerCase()}">${REWARD_EMOJI[r]} ${r}</span>`;
+  return `<span class="reward-color reward-${r.toLowerCase()}">${REWARD_EMOJI[r] ?? ''} ${r}</span>`;
 }
 
 // ─── Rendering (reads state, never changes it) ───────────
@@ -226,7 +226,7 @@ function renderTable() {
   let html = '';
   for (let i = 0; i < e.crystals.length; i++) {
     const cls = i < done ? 'done' : i === done ? 'current-main' : i === done + 1 ? 'after-current' : '';
-    const crystalsCell = e.view === 'levels' ? stageWidth(i) : e.crystals[i];
+    const crystalsCell = e.view === 'stages' ? stageWidth(i) : e.crystals[i];
     html += `<tr class="${cls}">`
       + `<td><strong>${i + 1}</strong></td>`
       + `<td class="crystals-col">${crystalsCell}</td>`
@@ -292,6 +292,9 @@ function clearEndTime() {
 
 // ─── Events ──────────────────────────────────────────────
 
+// Enter leaves the field (closes the on-screen keyboard); 'blur' then normalizes the value
+const blurOnEnter = (input) => input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') input.blur(); });
+
 function bindEvents() {
   const e = currentEvent();
 
@@ -299,7 +302,11 @@ function bindEvents() {
 
   allDays.forEach((n) => byId('days' + n).addEventListener('click', () => setEndTime(n)));
   byId('daysClear').addEventListener('click', clearEndTime);
-  if (e.hasDaysInput) byId('daysApply').addEventListener('click', () => setEndTime(toInt(daysInput.value) || 0));
+  if (e.hasDaysInput) {
+    const applyDays = () => setEndTime(toInt(daysInput.value) || 0);
+    byId('daysApply').addEventListener('click', applyDays);
+    daysInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { applyDays(); daysInput.blur(); } });
+  }
 
   if (e.vip) vipCheckbox.addEventListener('change', () => setVip(vipCheckbox.checked));
 
@@ -309,12 +316,15 @@ function bindEvents() {
   if (e.view === 'total') {
     crystalsInput.addEventListener('input', () => setCrystals(toInt(crystalsInput.value) || 0));
     crystalsInput.addEventListener('blur', render);
+    blurOnEnter(crystalsInput);
   } else {
     const fromStageFields = () => setCrystals(crystalsFromStage(toInt(stageInput.value) || 1, toInt(stageEnergyInput.value) || 0));
     stageInput.addEventListener('input', fromStageFields);
     stageInput.addEventListener('blur', render);
     stageEnergyInput.addEventListener('input', fromStageFields);
     stageEnergyInput.addEventListener('blur', render);
+    blurOnEnter(stageInput);
+    blurOnEnter(stageEnergyInput);
   }
 }
 
