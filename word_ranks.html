@@ -25,7 +25,12 @@
     button { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
     button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
     button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: .9rem; }
-    .icons { display: flex; gap: 6px; margin-left: auto; }
+    .icons { position: relative; display: flex; gap: 6px; margin-left: auto; }
+    .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; max-width: calc(100vw - 32px); padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+    .menu[hidden] { display: none; }
+    .menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; background: transparent; color: var(--fg); text-align: left; white-space: nowrap; font-size: .95rem; }
+    .menu svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .menu button:hover, .menu button:focus-visible { background: var(--line); }
     .icon { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: var(--accent); border: 1px solid var(--line); }
     .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     /* noinspection CssUnusedSymbol */
@@ -91,9 +96,13 @@
                 <svg class="lnk" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                 <svg class="ok" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
             </button>
-            <button class="icon" id="boundsBtn" title="Настройки" aria-label="Настройки">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <button class="icon" id="menuBtn" title="Меню" aria-label="Меню" aria-haspopup="true" aria-expanded="false">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
+            <div class="menu" id="menu" hidden>
+                <button id="menuSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Настройки</button>
+                <button id="menuCopyWords" title="Слова от лёгких к трудным, через запятую"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Копировать слова по сложности</button>
+            </div>
         </div>
     </div>
     <div id="toast" role="status" hidden></div>
@@ -129,10 +138,10 @@
 
 <script>
 const CORPORA = [
-    { id: "all", label: "Все книги", full: "/json/ranks.web.gz", lite: "/json/ranks_lite.web.gz" },
-    { id: "fiction", label: "Проза", full: "/json/ranks_fiction.web.gz", lite: "/json/ranks_fiction_lite.web.gz" },
-    { id: "gb", label: "GB", full: "/json/ranks_GB.web.gz", lite: "/json/ranks_GB_lite.web.gz" },
-    { id: "us", label: "US", full: "/json/ranks_US.web.gz", lite: "/json/ranks_US_lite.web.gz" },
+    { id: "all", label: "Все книги", full: "json/ranks.web.gz", lite: "json/ranks_lite.web.gz" },
+    { id: "fiction", label: "Проза", full: "json/ranks_fiction.web.gz", lite: "json/ranks_fiction_lite.web.gz" },
+    { id: "gb", label: "GB", full: "json/ranks_GB.web.gz", lite: "json/ranks_GB_lite.web.gz" },
+    { id: "us", label: "US", full: "json/ranks_US.web.gz", lite: "json/ranks_US_lite.web.gz" },
 ];
 const DEFAULT_BOUNDS = [1000, 4000, 10000, 30000];
 const MAX_URL_LENGTH = 7950;   // путь с запросом, в символах после кодирования; небольшой запас под #слово
@@ -557,7 +566,34 @@ copyButton.onclick = async () => {
         showToast("Не удалось скопировать, возьмите ссылку из адресной строки", { duration: 6000 });
     }
 };
-$("boundsBtn").onclick = () => { fillDialog(bounds, lite); dialog.showModal(); };
+const menu = $("menu");
+const menuButton = $("menuBtn");
+
+function setMenu(open) {
+    menu.hidden = !open;
+    menuButton.setAttribute("aria-expanded", String(open));
+}
+
+menuButton.onclick = event => { event.stopPropagation(); setMenu(menu.hidden); };
+document.addEventListener("click", event => { if (!menu.contains(event.target)) setMenu(false); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") setMenu(false); });
+$("menuSettings").onclick = () => { setMenu(false); fillDialog(bounds, lite); dialog.showModal(); };
+// Слова из поля через запятую: сначала найденные по возрастанию ранга (частые, затем редкие), в конце не найденные в порядке ввода.
+$("menuCopyWords").onclick = async () => {
+    setMenu(false);
+    await analyze();
+    if (!view) return;
+    const found = view.rows.filter(row => row.rank !== null).sort((a, b) => a.rank - b.rank);
+    const missing = view.rows.filter(row => row.rank === null);
+    const words = [...found, ...missing].map(row => row.word);
+    if (!words.length) return;
+    try {
+        await navigator.clipboard.writeText(words.join(", "));
+        showToast(`Скопировано слов: ${words.length}`, { duration: 3000 });
+    } catch {
+        showToast("Не удалось скопировать слова", { duration: 6000 });
+    }
+};
 $("dlgCancel").onclick = () => dialog.close();
 $("dlgReset").onclick = () => fillDialog(DEFAULT_BOUNDS, true);
 $("dlgSave").onclick = () => {
