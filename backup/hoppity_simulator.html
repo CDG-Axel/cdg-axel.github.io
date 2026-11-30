@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hoppity Hunt Simulator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Unbounded:wght@400;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0e1a; color: #c8d8f0; font-family: 'JetBrains Mono', monospace; font-size: 13px; padding: 20px; }
+  h1 { font-family: 'Unbounded', sans-serif; font-size: 16px; color: #7eb8f7; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 4px; }
+  .subtitle { color: #4a6080; font-size: 11px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .panel { background: #111827; border: 1px solid #1e3050; border-radius: 8px; padding: 16px; }
+  .panel-title { font-family: 'Unbounded', sans-serif; font-size: 10px; color: #4a8fd4; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid #1e3050; padding-bottom: 8px; }
+  .field { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .field label { color: #4a6080; width: 90px; flex-shrink: 0; font-size: 11px; }
+  input[type=number], input[type=text] { background: #0d1520; border: 1px solid #1e3050; border-radius: 4px; color: #7eb8f7; font-family: 'JetBrains Mono', monospace; font-size: 13px; padding: 4px 8px; width: 80px; outline: none; transition: border-color 0.2s; }
+  input:focus { border-color: #4a8fd4; }
+  .unit { color: #2a4060; font-size: 11px; }
+  .btn { background: #1a3a6a; border: 1px solid #2a5a9a; border-radius: 6px; color: #7eb8f7; cursor: pointer; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 1px; padding: 10px 20px; text-transform: uppercase; transition: all 0.2s; width: 100%; margin-top: 8px; }
+  .btn:hover { background: #2a4a8a; border-color: #5a9adf; color: #aad4ff; }
+  .presets { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .preset-btn { background: #0d1520; border: 1px solid #1e3050; border-radius: 4px; color: #4a8fd4; cursor: pointer; font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 4px 10px; transition: all 0.2s; }
+  .preset-btn:hover { border-color: #4a8fd4; color: #7eb8f7; }
+  .results-panel { background: #111827; border: 1px solid #1e3050; border-radius: 8px; padding: 16px; margin-top: 0; }
+  .header-row { display: grid; grid-template-columns: 110px 1fr 1fr 1fr 1fr; gap: 8px; padding: 0 12px; margin-bottom: 6px; }
+  .header-row span { text-align: center; font-size: 10px; color: #2a4060; text-transform: uppercase; letter-spacing: 1px; }
+  .phase-card { background: #0d1520; border: 1px solid #1a2840; border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: grid; grid-template-columns: 110px 1fr 1fr 1fr 1fr; gap: 8px; align-items: center; transition: border-color 0.2s; }
+  .phase-card:hover { border-color: #2a4060; }
+  .ph-name { font-family: 'Unbounded', sans-serif; font-size: 10px; color: #4a8fd4; line-height: 1.5; }
+  .stat { text-align: center; }
+  .stat-val { color: #e0f0ff; font-weight: 600; font-size: 14px; }
+  .stat-lbl { color: #2a4060; font-size: 10px; margin-top: 2px; }
+  .tower-val { color: #f0c060 !important; }
+  .afk-val { color: #60d090 !important; }
+  .cd-val { color: #a060f0 !important; }
+  .err-val { color: #f06060 !important; }
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #1e3050; }
+  .sum-block { background: #0d1520; border-radius: 6px; padding: 10px; text-align: center; }
+  .sum-val { font-family: 'Unbounded', sans-serif; font-size: 20px; font-weight: 700; color: #7eb8f7; }
+  .sum-val.s-tower { color: #f0c060; }
+  .sum-val.s-afk { color: #60d090; }
+  .sum-lbl { color: #2a4060; font-size: 10px; margin-top: 4px; }
+  .error { color: #f06060; font-size: 11px; min-height: 16px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>🥚 Hoppity Hunt</h1>
+<div class="subtitle">Phase Simulator — spawn grid: :00:50 :06:40 :12:30 :20:50 :26:40 :32:30 :40:50 :46:40 :52:30</div>
+
+<div class="grid">
+  <div class="panel">
+    <div class="panel-title">Фазы (минут)</div>
+    <div class="presets">
+      <button class="preset-btn" onclick="setPreset('2026-03-16T12:55',[120,180,240,240,300,240,120])">◈ кратное</button>
+      <button class="preset-btn" onclick="setPreset('2026-03-16T12:55',[100,120,180,320,360,240,120])">◈ некратное</button>
+    </div>
+    <div id="phase-inputs"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="preset-btn" style="flex:1" onclick="addPhase()">+ фаза</button>
+      <button class="preset-btn" style="flex:1" onclick="removePhase()">− фаза</button>
+    </div>
+    <button class="btn" onclick="simulate()">▶ симулировать</button>
+  </div>
+  <div class="panel">
+    <div class="panel-title">Параметры</div>
+    <div class="field"><label>Старт события</label><input type="text" id="c-start" value="2026-03-16T12:55" style="width:160px"><span class="unit"></span></div>
+    <div class="field"><label>Хитман слоты</label><input type="number" id="c-slots" value="28"><span class="unit">шт</span></div>
+    <div class="field"><label>КД слота</label><input type="number" id="c-cd" value="20"><span class="unit">мин</span></div>
+    <div class="field"><label>Башня</label><input type="number" id="c-tower" value="60"><span class="unit">мин</span></div>
+    <div class="field"><label>Длит. события</label><input type="number" id="c-event" value="31"><span class="unit">ч</span></div>
+  </div>
+</div>
+
+<div class="error" id="error"></div>
+
+<div class="results-panel">
+  <div class="panel-title">Результаты</div>
+  <div class="header-row">
+    <span></span><span>сбор</span><span>башня 🏆</span><span>афк ⏸</span><span>кд после</span>
+  </div>
+  <div id="results"></div>
+  <div class="summary" id="summary" style="display:none">
+    <div class="sum-block"><div class="sum-val s-tower" id="s-tower">—</div><div class="sum-lbl">под башней</div></div>
+    <div class="sum-block"><div class="sum-val" id="s-collect">—</div><div class="sum-lbl">сбор + хвост</div></div>
+    <div class="sum-block"><div class="sum-val s-afk" id="s-afk">—</div><div class="sum-lbl">суммарный афк</div></div>
+    <div class="sum-block"><div class="sum-val" id="s-total">—</div><div class="sum-lbl">итого яиц</div></div>
+  </div>
+</div>
+
+<script>
+// Spawn offsets within each hour (seconds)
+const EGG_SPAWN = [50,400,750,1250,1600,1950,2450,2800,3150];
+
+function nearestSpawn(t) {
+  const h = Math.trunc(t/3600), ms = t%3600;
+  return Math.min(...EGG_SPAWN.map(v => (h+(v<=ms?1:0))*3600+v));
+}
+
+function getHitmanSlots(eggs, cd, maxSlots) {
+  return maxSlots - eggs - Math.ceil(cd/1200);
+}
+
+function fmtSec(s) {
+  s=Math.round(s);
+  return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor((s%3600)/60)).padStart(2,'0');
+}
+
+function fmtHM(s) {
+  s=Math.round(s); const h=Math.floor(s/3600),m=Math.floor((s%3600)/60);
+  if(!h) return m+'мин'; if(!m) return h+'ч'; return h+'ч '+m+'мин';
+}
+
+function hoppitySim(curTime, timeLimit, hitmanEggs, eggsOnMap, hitmanCd, maxSlots, collectFirst=0) {
+  let totAcc=0, totCol=0;
+  while(hitmanEggs < maxSlots) {
+    const ns = nearestSpawn(curTime);
+    if(timeLimit!==undefined && ns>=timeLimit) {
+      hitmanCd = Math.max(0, hitmanCd-(timeLimit-curTime));
+      curTime = timeLimit; break;
+    }
+    hitmanCd = Math.max(0, hitmanCd-(ns-curTime));
+    const slots = getHitmanSlots(hitmanEggs, hitmanCd, maxSlots);
+    const acc = collectFirst===0 && (slots>0 || eggsOnMap<6);
+    if(eggsOnMap===6 && acc) hitmanEggs++;
+    if(eggsOnMap<6 && acc) eggsOnMap++;
+    if(collectFirst>0) collectFirst--;
+    totAcc += acc?1:0; totCol += acc?0:1;
+    curTime = ns;
+  }
+  return {totAcc, totCol, curTime, hitmanEggs, eggsOnMap, hitmanCd};
+}
+
+function parseStartTime(s) {
+  return Math.trunc(new Date(s).getTime()/1000);
+}
+
+function simulate() {
+  document.getElementById('error').textContent='';
+  const startSec = parseStartTime(document.getElementById('c-start').value);
+  if(isNaN(startSec)) { document.getElementById('error').textContent='Неверный формат даты'; return; }
+  const maxSlots = parseInt(document.getElementById('c-slots').value);
+  const cdSec    = parseInt(document.getElementById('c-cd').value)*60;
+  const towerSec = parseInt(document.getElementById('c-tower').value)*60;
+  const eventSec = parseInt(document.getElementById('c-event').value)*3600;
+
+  const inputs = document.getElementById('phase-inputs').querySelectorAll('input');
+  const phases = Array.from(inputs).map(i=>parseInt(i.value));
+
+  let params = { curTime: startSec, hitmanEggs:0, eggsOnMap:0, hitmanCd:0 };
+  const eventEnd = startSec + eventSec;
+  let totalTower=0, totalCollect=0, totalAfk=0;
+  const resEl = document.getElementById('results');
+  resEl.innerHTML='';
+
+  for(let i=0; i<phases.length; i++) {
+    const phaseSec = phases[i]*60;
+    const timeLimit = params.curTime + phaseSec;
+    if(timeLimit > eventEnd) {
+      document.getElementById('error').textContent=`Фаза ${i+1} выходит за пределы события`;
+      return;
+    }
+
+    const pred = hoppitySim(params.curTime, timeLimit,
+      params.hitmanEggs, params.eggsOnMap, params.hitmanCd, maxSlots);
+
+    const eggsCollected = pred.totCol;
+    const eggsWithTower = pred.hitmanEggs + pred.eggsOnMap + 9;
+    totalTower += eggsWithTower;
+    totalCollect += eggsCollected;
+
+    // CD after tower
+    const hitmanAfter = Math.max(0, pred.hitmanCd - towerSec + pred.hitmanEggs*1200);
+    const afkSec = phaseSec - eggsCollected * (1200/9); // approx
+
+    // Failed hitman time
+    let failedCd = params.hitmanCd - (pred.curTime - params.curTime);
+    let failedAfter = pred.hitmanCd - towerSec + pred.hitmanEggs*1200;
+    const failedTime = Math.max(0,-failedCd) + Math.max(0,-failedAfter);
+
+    const tStart = fmtSec(params.curTime - startSec);
+    const tTower = fmtSec(pred.curTime - startSec);
+    const tEnd   = fmtSec(pred.curTime + towerSec - startSec);
+    totalAfk += phaseSec - eggsCollected*(1200/9);
+
+    const div = document.createElement('div');
+    div.className = 'phase-card';
+    div.innerHTML = `
+      <div class="ph-name">Фаза ${i+1}<br><span style="color:#2a4060;font-size:9px">${tStart}→${tEnd}</span></div>
+      <div class="stat">
+        <div class="stat-val">${eggsCollected}</div>
+        <div class="stat-lbl">яиц</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val tower-val">${pred.hitmanEggs}+${pred.eggsOnMap}+9=${eggsWithTower}</div>
+        <div class="stat-lbl">хитм+карта+спавн</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val cd-val">${fmtSec(params.hitmanCd)}→${fmtSec(pred.hitmanCd)}</div>
+        <div class="stat-lbl">кд вход→выход</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val ${failedTime>0?'err-val':'cd-val'}">${fmtSec(hitmanAfter)}${failedTime>0?' ⚠':''}</div>
+        <div class="stat-lbl">кд после башни</div>
+      </div>`;
+    resEl.appendChild(div);
+
+    params = { curTime: pred.curTime+towerSec, hitmanEggs:0, eggsOnMap:0, hitmanCd: hitmanAfter };
+  }
+
+  const tailSec = eventEnd - params.curTime;
+  const tailEggs = tailSec>0 ? Math.floor(tailSec/3600*9) : 0;
+  if(tailSec>0) {
+    const div=document.createElement('div');
+    div.className='phase-card'; div.style.borderColor='#1a3020';
+    div.innerHTML=`
+      <div class="ph-name" style="color:#2a6040">Хвост<br><span style="font-size:9px">${fmtSec(params.curTime-startSec)}→${parseInt(document.getElementById('c-event').value)}:00</span></div>
+      <div class="stat"><div class="stat-val" style="color:#40a060">${tailEggs}</div><div class="stat-lbl">яиц подряд</div></div>
+      <div class="stat"></div><div class="stat"></div><div class="stat"></div>`;
+    resEl.appendChild(div);
+  }
+
+  const grand = totalTower+totalCollect+tailEggs;
+  document.getElementById('s-tower').textContent  = totalTower;
+  document.getElementById('s-collect').textContent= totalCollect+(tailEggs?'+'+tailEggs:'');
+  document.getElementById('s-afk').textContent    = fmtHM(Math.max(0,totalAfk));
+  document.getElementById('s-total').textContent  = grand;
+  document.getElementById('summary').style.display='grid';
+}
+
+function buildInputs(n, vals) {
+  const c=document.getElementById('phase-inputs'); c.innerHTML='';
+  for(let i=0;i<n;i++) {
+    c.innerHTML+=`<div class="field"><label>Фаза ${i+1}</label><input type="number" id="p${i}" value="${vals?vals[i]:120}" min="20" max="900" step="10"><span class="unit">мин</span></div>`;
+  }
+}
+
+function setPreset(start, arr) {
+  document.getElementById('c-start').value=start;
+  buildInputs(arr.length, arr);
+}
+
+function getPhaseVals() {
+  return Array.from(document.getElementById('phase-inputs').querySelectorAll('input')).map(i=>parseInt(i.value));
+}
+
+function addPhase() {
+  const vals=getPhaseVals(); vals.push(120); buildInputs(vals.length,vals);
+}
+
+function removePhase() {
+  const vals=getPhaseVals(); if(vals.length>1){vals.pop();buildInputs(vals.length,vals);}
+}
+
+buildInputs(7,[120,180,240,240,300,240,120]);
+simulate();
+</script>
+</body>
+</html>

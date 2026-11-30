@@ -1,0 +1,348 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Ипотека или депозит</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Раскладка: узкая колонка, сверху параметры, ниже показатели и широкая таблица по годам. */
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #eef0f4;
+    --fg: #1b2230;
+    --muted: #5b6578;
+    --line: #dde1e9;
+    --dep: #1f5fbf;
+    --dep-bg: #e4edfb;
+    --pre: #a8620a;
+    --pre-bg: #fbeed9;
+    --good: #16794a;
+    --good-bg: #dff3e8;
+    --warn: #946000;
+    --warn-bg: #fbefcf;
+    --bad: #b3261e;
+    --bad-bg: #fbe1de;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11151c;
+      --surface: #1a202a;
+      --surface-2: #232a36;
+      --fg: #e6e9ef;
+      --muted: #9aa4b6;
+      --line: #2f3846;
+      --dep: #7aa8f0;
+      --dep-bg: #1f2f4a;
+      --pre: #e3a24f;
+      --pre-bg: #3a2c15;
+      --good: #5fcf97;
+      --good-bg: #17382a;
+      --warn: #e2b84f;
+      --warn-bg: #3a3012;
+      --bad: #f2877f;
+      --bad-bg: #43201d;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11151c;
+    --surface: #1a202a;
+    --surface-2: #232a36;
+    --fg: #e6e9ef;
+    --muted: #9aa4b6;
+    --line: #2f3846;
+    --dep: #7aa8f0;
+    --dep-bg: #1f2f4a;
+    --pre: #e3a24f;
+    --pre-bg: #3a2c15;
+    --good: #5fcf97;
+    --good-bg: #17382a;
+    --warn: #e2b84f;
+    --warn-bg: #3a3012;
+    --bad: #f2877f;
+    --bad-bg: #43201d;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.5;
+    padding-block: 24px 40px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+  h1 {
+    font-family: var(--font-head);
+    font-weight: 600;
+    font-size: 28px;
+    line-height: 1.15;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  .lead { color: var(--muted); max-width: 65ch; margin: 0; }
+  h2 {
+    font-family: var(--font-head);
+    font-weight: 500;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 12px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+  }
+  .params { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 20px; }
+  .param { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .param label { font-size: 12px; color: var(--muted); }
+  .param output { font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--dep); }
+  input[type="range"]:focus-visible { outline: 2px solid var(--dep); outline-offset: 3px; }
+  .note {
+    background: var(--surface-2);
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    margin: 0;
+  }
+  .note strong { color: var(--fg); font-weight: 600; }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: center; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .metric { background: var(--surface-2); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+  .metric .l { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .metric .v { font-family: var(--font-head); font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+  .legend b { font-weight: 600; }
+  .legend .a { color: var(--dep); }
+  .legend .b { color: var(--pre); }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th {
+    font-weight: 500;
+    text-align: center;
+    padding: 8px 6px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    line-height: 1.35;
+    vertical-align: bottom;
+  }
+  th.left, td.left { text-align: left; }
+  th.grp-a { color: var(--dep); }
+  th.grp-b { color: var(--pre); }
+  td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--surface-2); }
+  td small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .c-dep { color: var(--dep); }
+  .c-pre { color: var(--pre); }
+  .good { color: var(--good); font-weight: 600; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+  .pill.dep { background: var(--dep-bg); color: var(--dep); }
+  .pill.pre { background: var(--pre-bg); color: var(--pre); }
+  .pill.tie { background: var(--surface-2); color: var(--muted); }
+  .lossflag { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 6px; font-size: 11px; color: var(--pre); }
+  .lossflag.hi { background: var(--bad-bg); color: var(--bad); }
+  .alert { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 12px 14px; }
+  @media (max-width: 520px) {
+    h1 { font-size: 24px; }
+    .panel { padding: 14px; }
+  }
+</style>
+
+<main class="page">
+  <header>
+    <h1>Ипотека или депозит</h1>
+    <p class="lead">Что остаётся в кризис, если доход резко упал: платить только обязательный платёж и копить на депозите или направлять весь бюджет на досрочное погашение со снижением платежа.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="h-params">
+    <h2 id="h-params">Ипотека и депозит</h2>
+    <div class="params">
+      <div class="param"><label for="sp">Первоначальная сумма</label><output id="lp" for="sp">16 млн ₽</output><input type="range" id="sp" min="1000000" max="30000000" step="500000" value="16000000"></div>
+      <div class="param"><label for="sr">Ставка по ипотеке</label><output id="lr" for="sr">9%</output><input type="range" id="sr" min="5" max="20" step="0.5" value="9"></div>
+      <div class="param"><label for="st2">Срок, лет</label><output id="lt" for="st2">15</output><input type="range" id="st2" min="5" max="30" step="1" value="15"></div>
+      <div class="param"><label for="se">Лет уже прошло</label><output id="le" for="se">5</output><input type="range" id="se" min="0" max="14" step="1" value="5"></div>
+      <div class="param"><label for="sx">Общий месячный бюджет на ипотеку</label><output id="lx" for="sx">200 000 ₽</output><input type="range" id="sx" min="50000" max="600000" step="5000" value="200000"></div>
+      <div class="param"><label for="sd">Ставка депозита</label><output id="ld" for="sd">14%</output><input type="range" id="sd" min="1" max="25" step="0.5" value="14"></div>
+      <div class="param"><label for="sx2">НДФЛ на доход с депозита</label><output id="lx2" for="sx2">13%</output><input type="range" id="sx2" min="0" max="30" step="1" value="13"></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-crisis">
+    <h2 id="h-crisis">Параметры кризиса</h2>
+    <div class="split">
+      <div class="param"><label for="sloss">Потеря депозита</label><output id="lloss" for="sloss">30%</output><input type="range" id="sloss" min="0" max="100" step="5" value="30"></div>
+      <p class="note">Частичная потеря денег на депозите, например при банкротстве банков. Агентство по страхованию вкладов возвращает до 1,4 млн ₽ на банк, поэтому с крупной суммой в одном банке потери вполне реальны.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-base">
+    <h2 id="h-base">Сейчас</h2>
+    <div class="metrics">
+      <div class="metric"><div class="l">Остаток долга</div><div class="v" id="m0a">—</div></div>
+      <div class="metric"><div class="l">Обязательный платёж</div><div class="v" id="m0b">—</div></div>
+      <div class="metric"><div class="l">На досрочку или депозит в месяц</div><div class="v" id="m0c">—</div></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-tbl">
+    <h2 id="h-tbl">Устойчивость к кризису по годам</h2>
+    <p class="legend">
+      <span><b class="a">А, депозит:</b> в кризис вся сумма депозита уходит на досрочное погашение, платёж пересчитывается.</span>
+      <span><b class="b">Б, досрочное:</b> депозита нет, но долг уже меньше и платёж ниже.</span>
+      <span><b>Победитель</b> — у кого платёж после кризиса меньше, при потере части депозита.</span>
+    </p>
+    <div class="scroll" id="tbl-wrap"></div>
+  </section>
+</main>
+
+<script>
+  function annuity(bal, annRate, months) {
+    var r = annRate / 12;
+    if (months <= 0) return 0;
+    if (r < 1e-10) return bal / months;
+    return bal * r * Math.pow(1 + r, months) / (Math.pow(1 + r, months) - 1);
+  }
+  function getBalance(principal, annRate, totalMonths, elapsedMonths) {
+    var r = annRate / 12;
+    var pmt = annuity(principal, annRate, totalMonths);
+    var bal = principal;
+    for (var i = 0; i < elapsedMonths; i++) {
+      bal -= pmt - bal * r;
+      if (bal < 0) bal = 0;
+    }
+    return bal;
+  }
+  function fmt(n) { return Math.round(n).toLocaleString('ru-RU') + ' ₽'; }
+  function fmtM(n) { return (n / 1e6).toFixed(2).replace('.', ',') + ' млн'; }
+  function $(id) { return document.getElementById(id); }
+
+  function pmtCell(pmt, ref) {
+    if (pmt < 1) return '<span class="good">0 ₽, закрыт</span>';
+    var pct = ref > 0 ? Math.round((1 - pmt / ref) * 100) : 0;
+    var cls = pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
+    return '<span class="' + cls + '">' + fmt(pmt) + '</span><small>−' + pct + '%</small>';
+  }
+
+  function upd() {
+    var principal = +$('sp').value;
+    var rate = +$('sr').value / 100;
+    var term = +$('st2').value;
+    var elapsed = +$('se').value;
+    var budget = +$('sx').value;
+    var depRate = +$('sd').value / 100;
+    var tax = +$('sx2').value / 100;
+    var lossPct = +$('sloss').value / 100;
+
+    if (elapsed >= term) { elapsed = term - 1; $('se').value = elapsed; }
+
+    $('lp').textContent = (principal / 1e6).toFixed(1).replace('.', ',') + ' млн ₽';
+    $('lr').textContent = (rate * 100).toFixed(1).replace('.', ',') + '%';
+    $('lt').textContent = term;
+    $('le').textContent = elapsed;
+    $('lx').textContent = Math.round(budget / 1000) + ' 000 ₽';
+    $('ld').textContent = (depRate * 100).toFixed(1).replace('.', ',') + '%';
+    $('lx2').textContent = Math.round(tax * 100) + '%';
+    $('lloss').textContent = Math.round(lossPct * 100) + '%';
+
+    var totalMonths = term * 12;
+    var remMonths = totalMonths - elapsed * 12;
+    var curBal = getBalance(principal, rate, totalMonths, elapsed * 12);
+    var curPmt = annuity(curBal, rate, remMonths);
+    var extra = budget - curPmt;
+
+    $('m0a').textContent = fmtM(curBal);
+    $('m0b').textContent = fmt(curPmt);
+    $('m0c').textContent = extra > 0 ? fmt(extra) : '0 ₽';
+
+    if (budget < curPmt) {
+      $('tbl-wrap').innerHTML = '<div class="alert">Бюджет меньше обязательного платежа. Увеличьте бюджет.</div>';
+      return;
+    }
+
+    var dr = depRate / 12 * (1 - tax);
+    var r = rate / 12;
+    var balA = curBal, depA = 0, balB = curBal;
+    var rows = [];
+
+    for (var m = 1; m <= remMonths; m++) {
+      balA -= curPmt - balA * r;
+      if (balA < 0) balA = 0;
+      depA = depA * (1 + dr) + (extra > 0 ? extra : 0);
+
+      if (balB > 1) {
+        var interest = balB * r;
+        var bodyPay = Math.min(budget - interest, balB);
+        balB = budget <= interest ? balB + interest - budget : balB - bodyPay;
+        if (balB < 0) balB = 0;
+      }
+
+      if (m % 12 === 0) {
+        var monthsRem = remMonths - m;
+        if (monthsRem <= 0) continue;
+        var depLost = depA * (1 - lossPct);
+        var afterFull = Math.max(balA - depA, 0);
+        var afterLoss = Math.max(balA - depLost, 0);
+        rows.push({
+          yr: elapsed + m / 12,
+          balA: balA, depA: depA, depLost: depLost,
+          pmtFull: afterFull > 1 ? annuity(afterFull, rate, monthsRem) : 0,
+          pmtLoss: afterLoss > 1 ? annuity(afterLoss, rate, monthsRem) : 0,
+          balB: balB,
+          pmtB: balB > 1 ? annuity(balB, rate, monthsRem) : 0
+        });
+      }
+    }
+
+    var lossLabel = Math.round(lossPct * 100);
+    var html = '<table><thead><tr>' +
+      '<th class="left" rowspan="2">Год</th>' +
+      '<th class="grp-a" colspan="4">Сценарий А: депозит</th>' +
+      '<th class="grp-b" colspan="2">Сценарий Б: досрочное</th>' +
+      '<th rowspan="2">Победитель<br>в кризис</th></tr><tr>' +
+      '<th>Остаток<br>долга</th><th>Депозит</th>' +
+      '<th>Платёж<br>(депозит цел)</th><th>Платёж<br>(потеря ' + lossLabel + '%)</th>' +
+      '<th>Остаток<br>долга</th><th>Платёж</th></tr></thead><tbody>';
+
+    rows.forEach(function (row) {
+      var winner, cls;
+      if (row.pmtLoss <= row.pmtB * 1.02) { winner = 'Депозит'; cls = 'dep'; }
+      else if (row.pmtB < row.pmtLoss * 0.98) { winner = 'Досрочное'; cls = 'pre'; }
+      else { winner = 'Примерно равно'; cls = 'tie'; }
+
+      var flag = '<span class="lossflag' + (lossPct >= 0.5 ? ' hi' : '') + '">' + fmtM(row.depLost) + '</span>';
+
+      html += '<tr>' +
+        '<td class="left"><strong>Год ' + Math.round(row.yr) + '</strong></td>' +
+        '<td>' + fmtM(row.balA) + '</td>' +
+        '<td class="c-dep">' + fmtM(row.depA) + '<br>' + flag + '</td>' +
+        '<td>' + pmtCell(row.pmtFull, curPmt) + '</td>' +
+        '<td>' + pmtCell(row.pmtLoss, curPmt) + '</td>' +
+        '<td class="c-pre">' + fmtM(row.balB) + '</td>' +
+        '<td>' + pmtCell(row.pmtB, curPmt) + '</td>' +
+        '<td><span class="pill ' + cls + '">' + winner + '</span></td></tr>';
+    });
+
+    html += '</tbody></table>';
+    $('tbl-wrap').innerHTML = html;
+  }
+
+  ['sp', 'sr', 'st2', 'se', 'sx', 'sd', 'sx2', 'sloss'].forEach(function (id) {
+    $(id).addEventListener('input', upd);
+  });
+  upd();
+</script>
+
+</body></html>
