@@ -83,7 +83,7 @@ function saveState() {
 }
 
 // `type` has no default: it comes from storage and init checks it
-const state = { crystals: 0, endTimestamp: null, endDays: null, vip: false, ...loadSavedState() };
+const state = { crystals: 0, endTimestamp: null, vip: false, ...loadSavedState() };
 
 // ─── Calculations (on the current event and state) ───────
 
@@ -132,6 +132,10 @@ function computeEndTimestamp(extraDays) {
   return end + extraDays * MS_PER_DAY;
 }
 
+// The inverse of computeEndTimestamp: the number of days a user would pick now to get the stored end moment.
+// 0 when the end is the nearest one (or has passed already), null without an end time.
+const daysLeft = () => state.endTimestamp === null ? null : Math.max(0, Math.ceil((state.endTimestamp - Date.now()) / MS_PER_DAY) - 1);
+
 // ─── Formatting ──────────────────────────────────────────
 
 function formatCountdown(ms) {
@@ -171,15 +175,8 @@ function renderTypes() {
 
 function renderDays() {
   const e = currentEvent();
-  for (const n of allDays) {
-    const button = byId('days' + n);
-    button.hidden = !e.days.includes(n);
-    button.classList.toggle('active', n === state.endDays);
-  }
-  if (e.hasDaysInput) {
-    daysInput.max = String(maxDays());
-    if (state.endDays !== null) setValue(daysInput, state.endDays);
-  }
+  for (const n of allDays) byId('days' + n).hidden = !e.days.includes(n);
+  if (e.hasDaysInput) daysInput.max = String(maxDays());
 }
 
 function renderProgress() {
@@ -199,7 +196,7 @@ function renderProgress() {
   }
 }
 
-// Everything that changes with the passage of time: the end time label and the stats.
+// Everything that changes with the passage of time: the end time label, the days left and the stats.
 function renderTimeDependent() {
   const endTime = byId('endTime');
   if (state.endTimestamp === null) {
@@ -208,6 +205,10 @@ function renderTimeDependent() {
     const left = state.endTimestamp - Date.now();
     endTime.innerHTML = `<strong>${formatDateTime(state.endTimestamp)}</strong> <span class="countdown">(${formatCountdown(left)})</span>`;
   }
+
+  const days = daysLeft();
+  for (const n of allDays) byId('days' + n).classList.toggle('active', n === days);
+  if (days !== null && currentEvent().hasDaysInput) setValue(daysInput, days);
 
   const s = calcStats();
   const timed = s.timer !== null;
@@ -277,14 +278,12 @@ function setVip(on) {
 }
 
 function setEndTime(days) {
-  state.endDays = clamp(days, 0, maxDays());
-  state.endTimestamp = computeEndTimestamp(state.endDays);
+  state.endTimestamp = computeEndTimestamp(clamp(days, 0, maxDays()));
   saveState();
   render();
 }
 
 function clearEndTime() {
-  state.endDays = null;
   state.endTimestamp = null;
   saveState();
   render();

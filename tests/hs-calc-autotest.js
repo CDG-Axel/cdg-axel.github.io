@@ -38,6 +38,8 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     return { ctx, page, errs };
   };
   const txt = (page, sel) => page.locator(sel).first().textContent();
+  // days left as the user would pick them, computed independently from the stored end moment
+  const storedDays = (page, key) => page.evaluate((k) => Math.max(0, Math.ceil((JSON.parse(localStorage.getItem(k)).endTimestamp - Date.now()) / 864e5) - 1), key);
 
   // ---------- golden numbers: remaining / rewards at the sample points ----------
   for (const sc of golden.scenarios) {
@@ -88,9 +90,9 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     check('LL: farm = max(0, remaining - rewards - timer); levels = ceil(farm/9)', farm === Math.max(0, rem - rew - timer) && lv === `~${Math.ceil(farm / 9)}`, `${rem} ${rew} ${timer} ${farm} ${lv}`);
     check('LL: days button 6 highlighted', await page.locator('#days6').evaluate(n => n.classList.contains('active')));
     await page.fill('#daysInput', '3'); await page.click('#daysApply');
-    check('LL: input+apply sets 3 days', (await page.locator('#daysInput').inputValue()) === '3' && JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endDays === 3);
+    check('LL: input+apply sets 3 days', (await page.locator('#daysInput').inputValue()) === '3' && (await storedDays(page, 'hs_calc_Lightning')) === 3 && (await page.locator('#days0.active, #days6.active').count()) === 0);
     await page.fill('#daysInput', '2'); await page.press('#daysInput', 'Enter');
-    check('LL: Enter in the days field applies it and leaves the field', JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning'))).endDays === 2 && await page.evaluate(() => document.activeElement.id !== 'daysInput'));
+    check('LL: Enter in the days field applies it and leaves the field', (await storedDays(page, 'hs_calc_Lightning')) === 2 && await page.evaluate(() => document.activeElement.id !== 'daysInput'));
     await page.fill('#crystals', '44'); await page.press('#crystals', 'Enter');
     check('LL: Enter leaves the crystals field', await page.evaluate(() => document.activeElement.id !== 'crystals'));
     await page.click('#daysClear');
@@ -101,7 +103,7 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     await page.click('#days6');
     await page.reload();
     const st = JSON.parse(await page.evaluate(() => localStorage.getItem('hs_calc_Lightning')));
-    check('LL: state persisted under hs_calc_Lightning', st.crystals === 44 && st.endDays === 6 && st.vip === true, JSON.stringify(st));
+    check('LL: state persisted under hs_calc_Lightning', st.crystals === 44 && (await storedDays(page, 'hs_calc_Lightning')) === 6 && st.vip === true, JSON.stringify(st));
     check('LL: state restored after reload', (await page.locator('#crystals').inputValue()) === '44' && await page.locator('#vip').isChecked() && (await txt(page, '#endTime')).trim() !== '');
     check('LL: no JS errors', errs.length === 0, errs.join('|'));
     await page.screenshot({ path: OUT + '/ll-desktop.png', fullPage: true });
@@ -196,6 +198,19 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     check('tick: table body and its rows are the same DOM nodes', await page.evaluate(() => {
       const tb = document.getElementById('tableRows'); return tb === window.__tb && tb.firstElementChild === window.__tr;
     }));
+    await ctx.close();
+  }
+  // ---------- days left follow the clock (nothing but the end moment is stored) ----------
+  {
+    const { ctx, page } = await mk('Europe/Helsinki');
+    await page.clock.install({ time: new Date('2026-10-22T12:00:00+03:00') });
+    await page.goto('http://localhost:8765/lightning-lane-calc.html');
+    await page.click('#days6');
+    check('days: after choosing 6 the field shows 6 and button 6 is active', (await page.locator('#daysInput').inputValue()) === '6' && await page.locator('#days6').evaluate(n => n.classList.contains('active')));
+    await page.clock.fastForward(24 * 3600 * 1000);   // one day later (crosses one 08:00 UTC)
+    check('days: a day later the field shows 5 and no button is active', (await page.locator('#daysInput').inputValue()) === '5' && (await page.locator('#days0.active, #days6.active').count()) === 0);
+    await page.clock.fastForward(120 * 3600 * 1000);  // five more days → the end is the nearest one
+    check('days: at the end the field shows 0 and button 0 is active', (await page.locator('#daysInput').inputValue()) === '0' && await page.locator('#days0').evaluate(n => n.classList.contains('active')));
     await ctx.close();
   }
   // ---------- mobile ----------
