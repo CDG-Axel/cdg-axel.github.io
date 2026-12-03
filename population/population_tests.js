@@ -26,19 +26,19 @@ const require = createRequire(import.meta.url);
 const ALL_TRAJ = { tfr_on: true, e0m_on: true, e0f_on: true };
 const RUS_TRAJ = { ...ALL_TRAJ, tfr_c: 2.14, e0m_c: 0.58, e0f_c: 0.24 };   // затухания по рядам ООН
 const REFERENCE = [
-  { iso: "CHN", name: "Китай, базовый", over: {}, y2050: 1172.24, y2100: 402.45 },
-  { iso: "CHN", name: "Китай, TFR 1,3", over: { tfr: 1.3 }, y2050: 1229.46, y2100: 560.82 },
-  { iso: "CHN", name: "Китай, TFR 2,1", over: { tfr: 2.1 }, y2050: 1381.81, y2100: 1177.02 },
-  { iso: "CHN", name: "Китай, e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1253.05, y2100: 461.23 },
-  { iso: "CHN", name: "Китай, TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1317.43, y2100: 629.62 },
-  { iso: "CHN", name: "Китай, траектория TFR", over: { tfr_on: true }, y2050: 1189.16, y2100: 480.97 },
-  { iso: "CHN", name: "Китай, траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1232.63, y2100: 544.99 },
-  { iso: "CHN", name: "Китай, все траектории", over: ALL_TRAJ, y2050: 1249.60, y2100: 625.54 },
-  { iso: "CHN", name: "Китай, MAC 27", over: { mac: 27 }, y2050: 1166.36, y2100: 383.94 },
-  { iso: "CHN", name: "Китай, MAC 31", over: { mac: 31 }, y2050: 1177.12, y2100: 418.95 },
-  { iso: "CHN", name: "Китай, SRB 110", over: { srb: 110 }, y2050: 1172.17, y2100: 398.61 },
-  { iso: "CHN", name: "Китай, NMR 0", over: { nmr: 0 }, y2050: 1180.12, y2100: 416.35 },
-  { iso: "CHN", name: "Китай, NMR −1", over: { nmr: -1 }, y2050: 1147.57, y2100: 360.52 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), базовый", over: {}, y2050: 1179.06, y2100: 414.76 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3", over: { tfr: 1.3 }, y2050: 1231.55, y2100: 558.94 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 2,1", over: { tfr: 2.1 }, y2050: 1384.07, y2100: 1161.46 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1259.99, y2100: 474.35 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1319.62, y2100: 628.29 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория TFR", over: { tfr_on: true }, y2050: 1194.81, y2100: 487.76 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1239.52, y2100: 558.72 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории", over: ALL_TRAJ, y2050: 1255.33, y2100: 633.66 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 27", over: { mac: 27 }, y2050: 1172.67, y2100: 394.51 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 31", over: { mac: 31 }, y2050: 1183.70, y2100: 430.52 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SRB 105", over: { srb: 105 }, y2050: 1179.12, y2100: 418.68 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR 0", over: { nmr: 0 }, y2050: 1185.30, y2100: 425.92 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR −1", over: { nmr: -1 }, y2050: 1152.60, y2100: 369.12 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, типовой профиль", over: { ...RUS_TRAJ, nmr: 2.3 }, y2050: 134.37, y2100: 111.39 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, без профиля", over: { ...RUS_TRAJ, nmr: 2.3, mprofile: "none" }, y2050: 133.75, y2100: 104.22 },
   { iso: "RUS", name: "Россия, траектории, NMR 2", over: { ...RUS_TRAJ, nmr: 2 }, y2050: 133.27, y2100: 107.93 }
@@ -309,7 +309,7 @@ async function testInteraction(browser, html, fileText, api, t) {
     t.check("Китай: прежние настройки вернулись", (await page.inputValue("#tfr")) === "1.3");
   }
   await page.click("#reset");
-  t.check("«Сбросить» возвращает умолчания", (await page.inputValue("#tfr")) === "0.995" && (await page.inputValue("#mprofile")) === "typical_2015");
+  t.check("«Сбросить» возвращает умолчания", near(parseFloat(await page.inputValue("#tfr")), api.COUNTRIES.CHN.tfr_2025, 0.001) && (await page.inputValue("#mprofile")) === "typical_2015");
 
   // копирование JSON
   await page.fill("#tfr", "1.2");
@@ -367,6 +367,7 @@ async function runPageTests(api, t) {
 
 async function main() {
   const t = newReport(), api = loadModel(), fileText = readCountriesFile();
+  api.COUNTRIES.CHN_EMBEDDED = JSON.parse(JSON.stringify(api.COUNTRIES.CHN));   // встроенный Китай для эталонов: файл может его заменить
   if (fileText !== null) {
     for (const [iso, c] of Object.entries(JSON.parse(fileText).countries)) if (api.isComplete(c)) api.COUNTRIES[iso] = c;
   } else t.skip("файла " + JSON_FILE + " нет: тесты модели идут только по встроенному Китаю");
