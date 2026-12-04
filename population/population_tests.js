@@ -22,24 +22,24 @@ const VIEWPORTS = [[1100, 800], [1000, 800], [844, 390], [820, 800], [600, 800],
 const TOLERANCE_MLN = 0.05;                     // допуск сверки с эталонными числами, млн человек
 const require = createRequire(import.meta.url);
 
-// Эталонные результаты (млн человек, 2050 и 2100), снятые с версии 0.14: сработают, если расчёт изменится случайно
+// Эталонные результаты (млн человек, 2050 и 2100), снятые на данных версии 0.15: сработают, если расчёт изменится случайно
 const ALL_TRAJ = { tfr_on: true, e0m_on: true, e0f_on: true };
 const RUS_TRAJ = { ...ALL_TRAJ, tfr_c: 2.14, e0m_c: 0.58, e0f_c: 0.24 };   // затухания по рядам ООН
 const REFERENCE = [
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), базовый", over: {}, y2050: 1179.06, y2100: 414.76 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3", over: { tfr: 1.3 }, y2050: 1231.55, y2100: 558.94 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 2,1", over: { tfr: 2.1 }, y2050: 1384.07, y2100: 1161.46 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1259.99, y2100: 474.35 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1319.62, y2100: 628.29 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория TFR", over: { tfr_on: true }, y2050: 1194.81, y2100: 487.76 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1239.52, y2100: 558.72 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории", over: ALL_TRAJ, y2050: 1255.33, y2100: 633.66 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 27", over: { mac: 27 }, y2050: 1172.67, y2100: 394.51 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 31", over: { mac: 31 }, y2050: 1183.70, y2100: 430.52 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SRB 105", over: { srb: 105 }, y2050: 1179.12, y2100: 418.68 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR 0", over: { nmr: 0 }, y2050: 1185.30, y2100: 425.92 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR −1", over: { nmr: -1 }, y2050: 1152.60, y2100: 369.12 },
-  { iso: "RUS", name: "Россия, траектории, NMR 2,3, типовой профиль", over: { ...RUS_TRAJ, nmr: 2.3 }, y2050: 134.37, y2100: 111.39 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), базовый", over: {}, y2050: 1179.07, y2100: 414.77 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3", over: { tfr: 1.3 }, y2050: 1231.54, y2100: 558.91 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 2,1", over: { tfr: 2.1 }, y2050: 1384.06, y2100: 1161.44 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1260.00, y2100: 474.37 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1319.61, y2100: 628.25 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория TFR", over: { tfr_on: true }, y2050: 1194.79, y2100: 487.65 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1239.53, y2100: 558.74 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории", over: ALL_TRAJ, y2050: 1255.31, y2100: 633.54 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 27", over: { mac: 27 }, y2050: 1172.69, y2100: 394.56 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 31", over: { mac: 31 }, y2050: 1183.72, y2100: 430.56 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SRB 105", over: { srb: 105 }, y2050: 1179.13, y2100: 418.70 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR 0", over: { nmr: 0 }, y2050: 1185.31, y2100: 425.94 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR −1", over: { nmr: -1 }, y2050: 1152.61, y2100: 369.13 },
+  { iso: "RUS", name: "Россия, траектории, NMR 2,3, типовой профиль", over: { ...RUS_TRAJ, nmr: 2.3 }, y2050: 134.38, y2100: 111.39 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, без профиля", over: { ...RUS_TRAJ, nmr: 2.3, mprofile: "none" }, y2050: 133.75, y2100: 104.22 },
   { iso: "RUS", name: "Россия, траектории, NMR 2", over: { ...RUS_TRAJ, nmr: 2 }, y2050: 133.27, y2100: 107.93 }
 ];
