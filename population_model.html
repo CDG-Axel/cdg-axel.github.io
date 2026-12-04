@@ -191,7 +191,7 @@
 <script>
 /* ===== ДАННЫЕ ===== */
 const DATA = { base_year: 2025, step: 5 };
-const MODEL_VERSION = "0.15";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
+const MODEL_VERSION = "0.16";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
 const SOURCE = "Данные: UN World Population Prospects 2024, medium variant (Data Portal ООН), лицензия CC BY 3.0 IGO.";
 
 // Страны в том же виде, в каком их собирает tools/build_data.js в countries_data.json.
@@ -266,7 +266,13 @@ let COUNTRY = COUNTRIES.CHN, ISO = "CHN";
 const DEFAULTS = {};
 
 /* ===== МОДЕЛЬ ===== */
-const ASFR_SD = 5.0;   // стандартное отклонение возраста матери, лет: одинаково для всех стран (влияет слабо)
+// Технические константы метода. Интерфейс их не меняет; для исследований runModel(p, overrides) принимает другие значения любых из них
+const OPTION_DEFAULTS = {
+  asfr_sd: 5.0,     // стандартное отклонение возраста матери, лет: одинаково для всех стран (влияет слабо)
+  k_full_age: 80,   // до этого возраста (начало группы) множитель смертности k действует полностью
+  k_zero_age: 100   // с этого возраста (группа 100+) k не действует; между границами влияние k линейно убывает
+};
+const options = Object.assign({}, OPTION_DEFAULTS);   // действующие значения; их читают все функции метода
 
 // Возрастной профиль чистой миграции: ключ — последний год возраста диапазона (включительно), значение — доля мигрантов
 // диапазона; доли нормируются на сумму. Внутри диапазона мигранты делятся поровну по годам возраста; пол поровну.
@@ -310,7 +316,7 @@ function asfrWeights(p) {
   const w = [];
   for (let k = 0; k < 7; k++) {
     const a = 15 + 5 * k, b = a + 5;
-    w.push(normCdf((b - p.mac) / ASFR_SD) - normCdf((a - p.mac) / ASFR_SD));
+    w.push(normCdf((b - p.mac) / options.asfr_sd) - normCdf((a - p.mac) / options.asfr_sd));
   }
   const tot = w.reduce((s, x) => s + x, 0);
   return w.map(x => p.tfr * (x / tot) / 5);
@@ -318,21 +324,32 @@ function asfrWeights(p) {
 
 // Таблица смертности WPP с множителем k (m -> k*m). Для каждой группы из m и q берётся эффективная ширина
 // n_eff = -ln(1-q)/m, так что при k = 1 таблица воспроизводит WPP точно; при k != 1 q = 1 - exp(-n_eff*k*m).
-// Возвращает e0, коэффициенты дожития S[0..20] за 5 лет и долю выживших новорождённых sb.
+// Множитель k применяется не ко всем возрастам: см. ageK. Возвращает e0, коэффициенты дожития S[0..20] за 5 лет
+// и долю выживших новорождённых sb.
+const AGE_START = [0, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];   // начало 22 групп таблицы
+
+// Множитель смертности группы i: k^w, где w = 1 до k_full_age, затем линейно падает до 0 к k_zero_age (на логарифмической шкале
+// влияние k линейно убывает от полного до нуля; степенная форма позволяет достичь любой e0)
+function ageK(i, k) {
+  const a = AGE_START[i];
+  const w = a <= options.k_full_age ? 1 : a >= options.k_zero_age ? 0 : (options.k_zero_age - a) / (options.k_zero_age - options.k_full_age);
+  return Math.pow(k, w);
+}
+
 function lifeTable(mort, k) {
   const L = []; let l = 1;
   for (let i = 0; i < 21; i++) {
-    const m = k * mort.m[i];
+    const m = ageK(i, k) * mort.m[i];
     const q = 1 - Math.exp(-(-Math.log(1 - mort.q[i]) / mort.m[i]) * m);
     L.push(l * q / m);
     l *= 1 - q;
   }
-  L.push(l / (k * mort.m[21])); // открытая группа 100+
+  L.push(l / (ageK(21, k) * mort.m[21])); // открытая группа 100+
   const e0 = sum(L);
   const Lg = [L[0] + L[1]].concat(L.slice(2)); // 21 группа: 0-4, 5-9, ..., 95-99, 100+
   const S = [];
   for (let i = 0; i < 20; i++) S.push(Lg[i + 1] / Lg[i]);
-  S.push(Math.exp(-5 * k * mort.m[21]));
+  S.push(Math.exp(-5 * ageK(21, k) * mort.m[21]));
   return { e0, S, sb: Lg[0] / 5 };
 }
 
@@ -382,7 +399,9 @@ function pathShare(x, c) {
   return Math.abs(c) < 1e-9 ? x : (1 - Math.exp(-c * x)) / (1 - Math.exp(-c));
 }
 
-function runModel(p) {
+// Каждый расчёт начинается со значений по умолчанию; overrides — необязательные значения options для этого расчёта
+function runModel(p, overrides) {
+  Object.assign(options, OPTION_DEFAULTS, overrides);
   const Mo = mortalityFor(COUNTRY.mortality.male, p.e0m), Fo = mortalityFor(COUNTRY.mortality.female, p.e0f);
   const horizon = 2100 - DATA.base_year;
   const mig = Math.pow(1 + p.nmr / 1000, DATA.step);
@@ -463,7 +482,7 @@ function runModel(p) {
     M = Mn; F = Fn;
   }
   return {
-    params: Object.assign({}, p),
+    params: Object.assign({}, p), options: Object.assign({}, options),
     calibration: { k_m: Mo.k, k_f: Fo.k, e0_base_m: Mo.e0_base, e0_base_f: Fo.e0_base },
     base: { year: DATA.base_year, population: sum(COUNTRY.pyramid.male) + sum(COUNTRY.pyramid.female),
             women_15_49: sum(COUNTRY.pyramid.female.slice(3, 10)) },
@@ -644,7 +663,7 @@ if (typeof document !== "undefined") {
       country: { iso3: ISO, name: COUNTRY.name },
       generated_at: new Date().toISOString(),
       source: SOURCE,
-      params: result.params, constants: { asfr_sd: ASFR_SD }, calibration: result.calibration, base: result.base,
+      params: result.params, constants: result.options, calibration: result.calibration, base: result.base,
       wpp_reference: { first_year: DATA.base_year, population: COUNTRY.population }, periods: result.periods
     };
     return JSON.stringify(out, null, 2);
@@ -667,7 +686,7 @@ if (typeof document !== "undefined") {
     result = runModel(readParams());
     renderCards(); renderChart(); renderTable();
     ui.foot.textContent = SOURCE + " " +
-      "Смертность: WPP 2025 × k; k в первом / последнем периоде: М " + result.periods[0].drivers.k_m.toFixed(3) + " / " + result.periods[result.periods.length - 1].drivers.k_m.toFixed(3) + ", Ж " + result.periods[0].drivers.k_f.toFixed(3) + " / " + result.periods[result.periods.length - 1].drivers.k_f.toFixed(3) + " (1 = без изменений).";
+      "Смертность: WPP 2025 × k (до " + result.options.k_full_age + " лет; выше влияние k убывает, в 100+ его нет); k в первом / последнем периоде: М " + result.periods[0].drivers.k_m.toFixed(3) + " / " + result.periods[result.periods.length - 1].drivers.k_m.toFixed(3) + ", Ж " + result.periods[0].drivers.k_f.toFixed(3) + " / " + result.periods[result.periods.length - 1].drivers.k_f.toFixed(3) + " (1 = без изменений).";
   }
 
   /* --- страна и запуск --- */
