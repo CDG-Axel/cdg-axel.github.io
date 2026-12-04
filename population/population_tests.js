@@ -291,6 +291,19 @@ async function testInteraction(browser, html, fileText, api, t) {
   t.check("полные числа без десятичной запятой", !(await popCell()).includes(","));
   await page.check("#mln");
 
+  // справка по терминам
+  const helpOpen = () => page.isVisible("#help");
+  t.check("справка по умолчанию скрыта", !(await helpOpen()));
+  await page.click("#helpBtn");
+  t.check("кнопка «i» открывает справку", (await helpOpen()) && (await page.getAttribute("#helpBtn", "aria-expanded")) === "true");
+  await page.click("#helpBtn");
+  t.check("повторное нажатие закрывает справку", !(await helpOpen()));
+  await page.click("#helpBtn"); await page.keyboard.press("Escape");
+  t.check("Esc закрывает справку", !(await helpOpen()));
+  await page.click("#helpBtn"); await page.fill("#tfr", "1.3");
+  t.check("справка не мешает работе полей", (await helpOpen()) && (await page.inputValue("#tfr")) === "1.3");
+  await page.keyboard.press("Escape");
+
   // хранение настроек: после перезагрузки поля остаются, у другой страны свои значения
   await page.reload(); await page.waitForSelector("#cards .card");
   t.check("настройки сохранены после перезагрузки", (await page.inputValue("#tfr")) === "1.3" && (await page.inputValue("#mprofile")) === "none");

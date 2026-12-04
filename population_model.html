@@ -67,6 +67,11 @@
   button.icon .ok { display: none; }
   button.icon.done .ok { display: block; }
   button.icon.done .st { display: none; }
+  button.icon[aria-expanded=true] { background: var(--line); }
+  .help { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+  .help dt { font-weight: 600; }
+  .help dd { margin: 0; color: var(--muted); }
   .cb { color: var(--c-birth); } .cd { color: var(--c-death); } .cm { color: var(--c-male); } .cf { color: var(--c-female); }
   .actions { display: flex; align-items: center; gap: 12px; }
   caption .narrow { display: none; }
@@ -87,6 +92,8 @@
     .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
     .controls input[type=number], .controls select { width: 100%; }
     .actions { grid-column: 1 / -1; }
+    .help dl { grid-template-columns: 1fr; gap: 0; }
+    .help dd { margin-bottom: 6px; }
     .opt { display: none; }
     table.full .mid { display: none; }
     caption .wide { display: none; }
@@ -108,8 +115,22 @@
       <div class="actions">
       <button class="icon" id="copy" title="Скопировать параметры и результат как JSON" aria-label="Скопировать JSON"><svg viewBox="0 0 24 24" class="st"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><svg viewBox="0 0 24 24" class="ok"><path d="M20 6 9 17l-5-5"/></svg></button>
       <button class="icon" id="reset" title="Сбросить параметры к значениям по умолчанию" aria-label="Сбросить параметры"><svg viewBox="0 0 24 24"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
+      <button class="icon" id="helpBtn" title="Пояснения терминов" aria-label="Пояснения терминов" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
       <label class="check"><input type="checkbox" id="mln"> Таблица в млн</label>
       </div>
+    </div>
+    <div class="help" id="help" hidden>
+      <dl>
+        <dt>TFR</dt><dd>Суммарный коэффициент рождаемости: сколько детей в среднем рождается на женщину.</dd>
+        <dt>e0</dt><dd>Ожидаемая продолжительность жизни при рождении, отдельно для мужчин и женщин.</dd>
+        <dt>MAC</dt><dd>Средний возраст матери при рождении ребёнка; центр распределения рождаемости по возрасту.</dd>
+        <dt>SRB</dt><dd>Число мальчиков на 100 девочек среди новорождённых.</dd>
+        <dt>NMR</dt><dd>Чистая миграция (приток минус отток) в промилле населения за год.</dd>
+        <dt>Профиль миграции</dt><dd>Как мигранты распределяются по возрасту: доли возрастных диапазонов.</dd>
+        <dt>Скрытые данные</dt><dd>В расчёте также используются данные UN WPP 2024, которые на странице не показаны: пирамида населения 2025 года по возрасту и полу и таблица смертности по возрастам (отдельно для мужчин и женщин). Значения e0 по умолчанию — то, что даёт эта таблица; при изменении e0 смертность во всех возрастах меняется пропорционально.</dd>
+        <dt>Траектория</dt><dd>Если флажок включён, параметр идёт от значения 2025 года (верхние поля) к значению 2100 года. Значения по умолчанию близки к прогнозу ООН (WPP 2024 medium).</dd>
+        <dt>Затухание c</dt><dd>Форма траектории: доля пути g(x) = (1 − e^(−c·x)) / (1 − e^(−c)), где x = (год − 2025)/75. При c = 0 — прямая линия, при c &gt; 0 — быстрее в начале и медленнее в конце.</dd>
+      </dl>
     </div>
     <details>
       <summary>Дополнительные параметры</summary>
@@ -119,9 +140,6 @@
         <label>Чистая миграция, ‰ в год <input type="number" id="nmr" step="0.05" min="-20" max="20"></label>
         <label>Профиль миграции <select id="mprofile"></select></label>
       </div>
-      <p class="note">Траектории: если флажок включён, параметр линейно или с затуханием идёт от значения 2025 года (верхние поля) к значению 2100 года.
-        Форма: x = (год − 2025)/75, доля пути g(x) = (1 − e^(−c·x)) / (1 − e^(−c)); c = 0 — прямая линия, c &gt; 0 — быстрее в начале и медленнее в конце.
-        Значения по умолчанию близки к прогнозу ООН (WPP 2024 medium).</p>
       <div class="trajs">
         <fieldset class="traj off" id="tr_tfr">
           <legend>Изменение TFR</legend>
@@ -142,7 +160,6 @@
           <label>затухание c <input type="number" id="e0f_c" step="0.05" min="-5" max="10"></label>
         </fieldset>
       </div>
-      <p class="note">Таблица смертности (m и q по возрастам) взята из UN WPP 2024 за 2025 год. Значения e0 по умолчанию — то, что даёт эта таблица; при изменении e0 все m(x) умножаются на общий коэффициент k (см. MD, п. 3).</p>
     </details>
   </section>
 
@@ -463,6 +480,7 @@ if (typeof document !== "undefined") {
     cards: byId("cards"), chart: byId("chart"), table: byId("table"), foot: byId("foot"),
     title: byId("title"), country: byId("country"),
     toast: byId("toast"), copy: byId("copy"), reset: byId("reset"), mln: byId("mln"),
+    help: byId("help"), helpBtn: byId("helpBtn"),
     fields: {}
   };
   for (const k of FIELDS.concat(CHECKS, SELECTS)) ui.fields[k] = byId(k);
@@ -689,6 +707,9 @@ if (typeof document !== "undefined") {
   for (const k of SELECTS) ui.fields[k].addEventListener("change", () => { update(); saveState(); });
   ui.mln.addEventListener("change", () => { renderTable(); saveState(); });
   ui.copy.addEventListener("click", copyJson);
+  function setHelp(open) { ui.help.hidden = !open; ui.helpBtn.setAttribute("aria-expanded", String(open)); }
+  ui.helpBtn.addEventListener("click", () => setHelp(ui.help.hidden));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") setHelp(false); });
   ui.reset.addEventListener("click", () => { writeParams(DEFAULTS); update(); saveState(); showToast("Параметры сброшены"); });
   ui.country.addEventListener("change", () => {
     try { localStorage.setItem(COUNTRY_KEY, ui.country.value); } catch (e) { /* без сохранения */ }
