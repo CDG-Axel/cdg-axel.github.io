@@ -2,12 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 /* ===== Настройки ===== */
-const DATA_DIR = "../population";               // каталог с выгрузками и результатом
+const DATA_DIR = ".";               // каталог с выгрузками и результатом
 const INPUT_FILES = ["Array params.csv", "Single Params 2025.csv", "Single Params 2100.csv", "Total Pop.csv"];
 const OUTPUT_FILE = "countries_data.json";     // если файл уже есть, он обновляется, а не создаётся заново
 const VARIANT_ID = 4;                          // 4 = Median
 const BASE_YEAR = 2025, END_YEAR = 2100;
 const SEX = { 1: "male", 2: "female", 3: "both" };
+// Округление при записи (знаков после запятой): численность — целые люди, возрасты (e0, MAC) — 2 знака, остальные единичные значения — 3 знака
+// (SRB считается «на 100 девочек», поэтому у него остаётся 1 знак). Таблицы смертности m и q не округляются
+const round = (v, digits) => Math.round(v * 10 ** digits) / 10 ** digits;
 // IndicatorId: 46 пирамида, 79 m, 81 q, 49 население, 19 TFR, 61 e0, 18 MAC, 58 SRB, 66 NMR
 
 /* Все поля страны. Единичные значения идут первыми; затухания c в Data Portal нет: по умолчанию 0 (линейное изменение), при необходимости правятся вручную */
@@ -39,16 +42,16 @@ function readCsv(file) {
 /* Кладёт одно значение на своё место */
 function apply(c, r) {
     const { id, sex, year, age, value: v } = r, base = year === BASE_YEAR, step5 = age % 5 === 0;
-    if (id === 46 && base && step5 && c.pyramid[sex]) c.pyramid[sex][Math.min(age / 5, 20)] = v;
+    if (id === 46 && base && step5 && c.pyramid[sex]) c.pyramid[sex][Math.min(age / 5, 20)] = round(v, 0);
     else if ((id === 79 || id === 81) && base && (age < 2 || step5) && c.mortality[sex])
         c.mortality[sex][id === 79 ? "m" : "q"][age < 2 ? age : age / 5 + 1] = v;
-    else if (id === 49 && sex === "both" && year >= BASE_YEAR && year <= END_YEAR) c.population[year - BASE_YEAR] = v;
-    else if (id === 19 && base) c.tfr_2025 = v;
-    else if (id === 19 && year === END_YEAR) c.tfr_2100 = v;
-    else if (id === 61 && year === END_YEAR && c.mortality[sex]) c[sex === "male" ? "e0m_2100" : "e0f_2100"] = v;
-    else if (id === 18 && base) c.mac = v;
-    else if (id === 58 && base) c.srb = Math.round(v * 1e6) / 1e4;   // на портале «на 1 девочку» (1,068), у нас «на 100 девочек» (106,8)
-    else if (id === 66 && base) c.nmr = v;
+    else if (id === 49 && sex === "both" && year >= BASE_YEAR && year <= END_YEAR) c.population[year - BASE_YEAR] = round(v, 0);
+    else if (id === 19 && base) c.tfr_2025 = round(v, 3);
+    else if (id === 19 && year === END_YEAR) c.tfr_2100 = round(v, 3);
+    else if (id === 61 && year === END_YEAR && c.mortality[sex]) c[sex === "male" ? "e0m_2100" : "e0f_2100"] = round(v, 2);
+    else if (id === 18 && base) c.mac = round(v, 2);
+    else if (id === 58 && base) c.srb = round(v * 100, 1);   // на портале «на 1 девочку» (1,068), у нас «на 100 девочек» (106,8)
+    else if (id === 66 && base) c.nmr = round(v, 3);
 }
 
 /* Что ещё не заполнено */
