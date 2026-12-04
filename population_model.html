@@ -164,6 +164,7 @@
 <script>
 /* ===== ДАННЫЕ ===== */
 const DATA = { base_year: 2025, step: 5 };
+const MODEL_VERSION = "0.15";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
 const SOURCE = "Данные: UN World Population Prospects 2024, medium variant (Data Portal ООН), лицензия CC BY 3.0 IGO.";
 
 // Страны в том же виде, в каком их собирает tools/build_data.js в countries_data.json.
@@ -613,7 +614,7 @@ if (typeof document !== "undefined") {
 
   function jsonText() {
     const out = {
-      model: "Population model v0.10",
+      model: "Population model v" + MODEL_VERSION,
       country: { iso3: ISO, name: COUNTRY.name },
       generated_at: new Date().toISOString(),
       source: SOURCE,

@@ -316,6 +316,8 @@ async function testInteraction(browser, html, fileText, api, t) {
   await page.click("#copy");
   const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
   t.check("JSON: страна и параметры", copied.country.iso3 === "CHN" && copied.params.tfr === 1.2);
+  const docVersion = fs.readFileSync(path.join(PROJECT_DIR, "population_model.md"), "utf8").match(/Версия (\d+\.\d+)/)?.[1];
+  t.check("JSON: версия модели совпадает с документацией", copied.model === "Population model v" + docVersion);
   t.check("JSON: константы и калибровка", copied.constants.asfr_sd === 5 && Number.isFinite(copied.calibration.k_m));
   t.check("JSON: 15 периодов и ряд ООН из 76 лет", copied.periods.length === 15 && copied.wpp_reference.population.length === 76);
   t.check("JSON: у каждого периода пирамида 21 × 2", copied.periods.every(p => p.pyramid_end.m.length === 21 && p.pyramid_end.f.length === 21));
