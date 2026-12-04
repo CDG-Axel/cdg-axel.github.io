@@ -23,7 +23,7 @@ const check = (name, ok, extra = '') => { total++; if (!ok) { fails++; console.l
 
 // one scenario = one line, one sample = one line: a re-recorded file gives a readable diff
 const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
-  `    {"name": ${JSON.stringify(s.name)}, "page": ${JSON.stringify(s.page)}, "type": ${JSON.stringify(s.type)}, "vip": ${s.vip}, "samples": [\n`
+  `    {"name": ${JSON.stringify(s.name)}, "page": ${JSON.stringify(s.page)}, "type": ${JSON.stringify(s.type)}${s.variant ? `, "variant": ${JSON.stringify(s.variant)}` : ''}, "vip": ${s.vip}, "samples": [\n`
   + s.samples.map(x => `      ${JSON.stringify(x)}`).join(',\n') + '\n    ]}').join(',\n') + '\n  ]\n}\n';
 
 (async () => {
@@ -46,6 +46,7 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     const { ctx, page, errs } = await mk();
     await page.goto('http://localhost:8765/' + sc.page);
     if (sc.type !== null) await page.click(`#type${sc.type}`);
+    if (sc.variant) await page.click(`#variant${sc.variant}`);
     if (sc.vip) await page.click('#vip + .vip-check');
     const input = sc.type !== null ? '#range' : '#crystals';
     const bad = [];
@@ -198,6 +199,29 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     check('tick: table body and its rows are the same DOM nodes', await page.evaluate(() => {
       const tb = document.getElementById('tableRows'); return tb === window.__tb && tb.firstElementChild === window.__tr;
     }));
+    await ctx.close();
+  }
+  // ---------- reward variants (Regular | Bloom) ----------
+  {
+    const { ctx, page, errs } = await mk();
+    await page.goto('http://localhost:8765/crystal-hunt-calc.html');
+    const cls = (sel) => page.locator(sel).evaluate(n => n.classList.contains('active'));
+    const tableText = () => page.locator('#tableRows').innerText();
+    check('variants: Regular is the default', await cls('#variantRegular') && !(await cls('#variantBloom')) && !(await tableText()).includes('💧'));
+    await page.fill('#range', '135');
+    const regularRewards = await txt(page, '#statRewards');
+    await page.click('#variantBloom');
+    const bloomText = await tableText();
+    check('variants: Bloom is active, drops shown as 💧 amount (no word Drops)', await cls('#variantBloom') && bloomText.includes('💧 10') && bloomText.includes('💧 25') && !bloomText.includes('Drops'));
+    check('variants: stage rewards differ per variant (energy only: Regular 630, Bloom 610 at 135)', regularRewards === '630' && (await txt(page, '#statRewards')) === '610', `${regularRewards} / ${await txt(page, '#statRewards')}`);
+    await page.reload();
+    check('variants: Bloom is restored after reload', await cls('#variantBloom') && (await tableText()).includes('💧 15'));
+    await page.click('#type25');
+    check('variants: Bloom has no data for 25 stages: disabled, falls back to Regular',
+      await page.locator('#variantBloom').isDisabled() && await cls('#variantRegular') && !(await tableText()).includes('💧'));
+    await page.click('#type20');
+    check('variants: back on 20 stages Regular stays selected and Bloom is enabled again', await cls('#variantRegular') && await page.locator('#variantBloom').isEnabled());
+    check('variants: no JS errors', errs.length === 0, errs.join('|'));
     await ctx.close();
   }
   // ---------- days left follow the clock (nothing but the end moment is stored) ----------

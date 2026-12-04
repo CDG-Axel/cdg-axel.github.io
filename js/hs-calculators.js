@@ -12,7 +12,8 @@ const MINUTES_PER_ENERGY = 3;  // timer bonus: 1 energy per 3 minutes
 const END_HOUR_UTC = 8;        // events always end at 08:00 UTC (the same moment for every player)
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-// crystals — cumulative thresholds; rewards — reward per stage; vip — optional second reward track.
+// crystals — cumulative thresholds; rewards — reward per stage for each variant of the event ({ Regular: [...], Bloom: [...] },
+// a variant without data is simply absent); vip — optional second reward track.
 // view: 'stages' — the 💎 column shows stage width, inputs are stage + energy in stage;
 //       'total'  — the 💎 column shows the cumulative threshold, input is total crystals.
 // days: day buttons shown for the event; hasDaysInput: the page also has a field for the number of days.
@@ -23,14 +24,17 @@ const DATA = {
     view: 'stages',
     days: [0, 1, 2],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3435, 3795],
-    rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Ruby'],
+    rewards: {
+      Regular: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Ruby'],
+      Bloom: [40, 45, 50, 'Drops 10', 'Green', 40, 60, 'Drops 15', 70, 'Green', 40, 60, 'Drops 25', 70, 'Blue', 40, 50, 60, 70, 'Ruby'],
+    },
   },
   '25': {
     storageKey: 'hs_calc_Crystal',
     view: 'stages',
     days: [0, 1, 2, 3],
     crystals: [60, 135, 225, 345, 480, 600, 765, 960, 1185, 1455, 1590, 1755, 1935, 2145, 2445, 2640, 2865, 3105, 3375, 3705, 3915, 4155, 4425, 4755, 5115],
-    rewards: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Blue', 40, 50, 60, 70, 'Ruby'],
+    rewards: { Regular: [30, 35, 40, 50, 'Green', 30, 40, 50, 60, 'Green', 30, 40, 50, 60, 'Blue', 30, 40, 50, 60, 'Blue', 40, 50, 60, 70, 'Ruby'] },
   },
   'LL': {
     storageKey: 'hs_calc_Lightning',
@@ -38,14 +42,15 @@ const DATA = {
     days: [0, 6],
     hasDaysInput: true,
     crystals: [20, 50, 90, 150, 230, 340, 480, 700, 1000, 1400, 1900, 2600, 3500, 4650, 6100, 8100],
-    rewards: [10, 20, 30, 40, 50, 60, 'Orange', 80, 90, 110, 130, 'Green', 150, 160, 180, 'Blue'],
+    rewards: { Regular: [10, 20, 30, 40, 50, 60, 'Orange', 80, 90, 110, 130, 'Green', 150, 160, 180, 'Blue'] },
     vip: [100, 'Orange', 'Booster', 'Gold', 'Green', 'Booster', 120, 'Blue', 'Booster', 'Gold', 150, 'Blue', 170, 'Gold', 'Ruby', 'Chest'],
   },
 };
 
-// the CSS class of a named reward is 'reward-' + lowercase name (see css/hs-calculators.css)
+// A reward is energy (a number) or a named one: 'Green', or with an amount: 'Drops 10'.
+// The CSS class of a named reward is 'reward-' + lowercase name (see css/hs-calculators.css).
 const REWARD_EMOJI = {
-  Green: '🟢', Blue: '🔵', Ruby: '🔴', Orange: '🟠', Gold: '🪙', Booster: '🚀', Chest: '🎁',
+  Green: '🟢', Blue: '🔵', Ruby: '🔴', Orange: '🟠', Gold: '🪙', Booster: '🚀', Chest: '🎁', Drops: '💧',
 };
 
 // ─── Utilities ───────────────────────────────────────────
@@ -61,6 +66,7 @@ const numericSum = (arr) => arr.reduce((s, r) => s + (typeof r === 'number' ? r 
 const types = document.body.dataset.pages.split(',');
 const storageKey = DATA[types[0]].storageKey;
 const allDays = [...new Set(types.flatMap((t) => DATA[t].days))];
+const variants = [...new Set(types.flatMap((t) => Object.keys(DATA[t].rewards)))];
 
 // Page elements. A page has only the ones its events need: stage/stageEnergy for view 'stages',
 // crystals for 'total', vip for events with vip, daysInput for events with hasDaysInput.
@@ -83,11 +89,14 @@ function saveState() {
 }
 
 // `type` has no default: it comes from storage and init checks it
-const state = { crystals: 0, endTimestamp: null, vip: false, ...loadSavedState() };
+const state = { crystals: 0, endTimestamp: null, vip: false, variant: 'Regular', ...loadSavedState() };
 
 // ─── Calculations (on the current event and state) ───────
 
 const currentEvent = () => DATA[state.type];
+const currentRewards = () => currentEvent().rewards[state.variant];
+// A variant the event has no data for falls back to the regular one.
+const fitVariant = () => { if (!Object.hasOwn(currentEvent().rewards, state.variant)) state.variant = 'Regular'; };
 const maxCrystals = () => currentEvent().crystals.at(-1);
 const maxDays = () => Math.max(...currentEvent().days);
 const limitCrystals = (v) => clamp(v, 0, maxCrystals());
@@ -112,7 +121,7 @@ function calcStats() {
   const e = currentEvent();
   const done = doneCount();
   const remaining = maxCrystals() - state.crystals;
-  let rewards = numericSum(e.rewards.slice(done));
+  let rewards = numericSum(currentRewards().slice(done));
   if (state.vip && e.vip) rewards += numericSum(e.vip.slice(done));
 
   if (state.endTimestamp === null) return { remaining, rewards, timer: null, farm: null, levels: null };
@@ -158,7 +167,8 @@ function formatDateTime(ts) {
 
 function rewardHTML(r) {
   if (typeof r === 'number') return `<span class="reward-energy">⚡ ${r}</span>`;
-  return `<span class="reward-color reward-${r.toLowerCase()}">${REWARD_EMOJI[r] ?? ''} ${r}</span>`;
+  const [name, amount] = r.split(' ');  // 'Green' → 🟢 Green; 'Drops 10' → 💧 10
+  return `<span class="reward-color reward-${name.toLowerCase()}">${REWARD_EMOJI[name] ?? ''} ${amount ?? name}</span>`;
 }
 
 // ─── Rendering (reads state, never changes it) ───────────
@@ -171,6 +181,16 @@ function setValue(input, value) {
 function renderTypes() {
   if (types.length < 2) return;
   for (const key of types) byId('type' + key).classList.toggle('active', key === state.type);
+}
+
+function renderVariants() {
+  if (variants.length < 2) return;
+  for (const key of variants) {
+    const button = byId('variant' + key);
+    button.classList.toggle('active', key === state.variant);
+    button.disabled = !Object.hasOwn(currentEvent().rewards, key);
+    button.title = button.disabled ? 'No data yet' : '';
+  }
 }
 
 function renderDays() {
@@ -222,6 +242,7 @@ function renderTimeDependent() {
 
 function renderTable() {
   const e = currentEvent();
+  const rewards = currentRewards();
   const done = doneCount();
 
   let html = '';
@@ -231,7 +252,7 @@ function renderTable() {
     html += `<tr class="${cls}">`
       + `<td><strong>${i + 1}</strong></td>`
       + `<td class="crystals-col">${crystalsCell}</td>`
-      + `<td>${rewardHTML(e.rewards[i])}</td>`
+      + `<td>${rewardHTML(rewards[i])}</td>`
       + (e.vip ? `<td>${rewardHTML(e.vip[i])}</td>` : '')
       + '</tr>';
 
@@ -249,6 +270,7 @@ function renderTable() {
 
 function render() {
   renderTypes();
+  renderVariants();
   renderDays();
   renderProgress();
   renderTimeDependent();
@@ -260,7 +282,14 @@ function render() {
 
 function setType(key) {
   state.type = key;
+  fitVariant();
   state.crystals = limitCrystals(state.crystals);
+  saveState();
+  render();
+}
+
+function setVariant(key) {
+  state.variant = key;
   saveState();
   render();
 }
@@ -298,6 +327,7 @@ function bindEvents() {
   const e = currentEvent();
 
   if (types.length > 1) types.forEach((key) => byId('type' + key).addEventListener('click', () => setType(key)));
+  if (variants.length > 1) variants.forEach((key) => byId('variant' + key).addEventListener('click', () => setVariant(key)));
 
   allDays.forEach((n) => byId('days' + n).addEventListener('click', () => setEndTime(n)));
   byId('daysClear').addEventListener('click', clearEndTime);
@@ -332,6 +362,7 @@ function bindEvents() {
 function init() {
   // saved values may not fit the current data
   if (!types.includes(state.type)) state.type = types[0];
+  fitVariant();
   state.crystals = limitCrystals(state.crystals);
   setText('avgEnergy', AVG_ENERGY);
   bindEvents();

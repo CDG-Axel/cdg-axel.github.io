@@ -12,6 +12,18 @@
       {"crystals":3435,"remaining":360,"rewards":0},
       {"crystals":3794,"remaining":1,"rewards":0}
     ]},
+    {"name": "Crystal Hunt 20 Bloom", "page": "crystal-hunt-calc.html", "type": "20", "variant": "Bloom", "vip": false, "samples": [
+      {"crystals":0,"remaining":3795,"rewards":695},
+      {"crystals":1,"remaining":3794,"rewards":695},
+      {"crystals":59,"remaining":3736,"rewards":695},
+      {"crystals":60,"remaining":3735,"rewards":655},
+      {"crystals":61,"remaining":3734,"rewards":655},
+      {"crystals":134,"remaining":3661,"rewards":655},
+      {"crystals":135,"remaining":3660,"rewards":610},
+      {"crystals":1000,"remaining":2795,"rewards":460},
+      {"crystals":3435,"remaining":360,"rewards":0},
+      {"crystals":3794,"remaining":1,"rewards":0}
+    ]},
     {"name": "Crystal Hunt 25", "page": "crystal-hunt-calc.html", "type": "25", "vip": false, "samples": [
       {"crystals":0,"remaining":5115,"rewards":915},
       {"crystals":1,"remaining":5114,"rewards":915},
