@@ -133,12 +133,12 @@
       <dl>
         <dt>TFR</dt><dd>Суммарный коэффициент рождаемости: сколько детей в среднем рождается на женщину.</dd>
         <dt>e0</dt><dd>Ожидаемая продолжительность жизни при рождении, отдельно для мужчин и женщин.</dd>
-        <dt>MAC</dt><dd>Средний возраст матери при рождении ребёнка; центр распределения рождаемости по возрасту.</dd>
+        <dt>MAC</dt><dd>Средний возраст матери при рождении ребёнка.</dd>
         <dt>SRB</dt><dd>Число мальчиков на 100 девочек среди новорождённых.</dd>
         <dt>NMR</dt><dd>Чистая миграция (приток минус отток) в промилле населения за год.</dd>
         <dt>Профиль миграции</dt><dd>Как мигранты распределяются по возрасту: доли возрастных диапазонов.</dd>
         <dt>Скрытые данные</dt><dd>В расчёте также используются данные UN WPP 2024, которые на странице не показаны: пирамида населения 2025 года по возрасту и полу и таблица смертности по возрастам (отдельно для мужчин и женщин). Значения e0 по умолчанию — то, что даёт эта таблица; при изменении e0 смертность во всех возрастах меняется пропорционально.</dd>
-        <dt>Траектория</dt><dd>Если флажок включён, параметр идёт от значения 2025 года (верхние поля) к значению 2100 года. Значения по умолчанию близки к прогнозу ООН (WPP 2024 medium).</dd>
+        <dt>Траектория</dt><dd>Если флажок включён, параметр идёт от значения 2025 года (поле параметра) к значению 2100 года. Значения по умолчанию близки к прогнозу ООН (WPP 2024 medium).</dd>
         <dt>Затухание c</dt><dd>Форма траектории: доля пути g(x) = (1 − e^(−c·x)) / (1 − e^(−c)), где x = (год − 2025)/75. При c = 0 — прямая линия, при c &gt; 0 — быстрее в начале и медленнее в конце.</dd>
       </dl>
     </div>
@@ -169,6 +169,12 @@
           <label>e0 женщин в 2100 <input type="number" id="e0f_end" step="0.1" min="40" max="110"></label>
           <label>затухание c <input type="number" id="e0f_c" step="0.05" min="-5" max="10"></label>
         </fieldset>
+        <fieldset class="traj off" id="tr_mac">
+          <legend>Изменение MAC</legend>
+          <input type="checkbox" id="mac_on" aria-label="Изменение MAC" title="Включить изменение">
+          <label>MAC в 2100 <input type="number" id="mac_end" step="0.05" min="20" max="40"></label>
+          <label>затухание c <input type="number" id="mac_c" step="0.05" min="-15" max="15"></label>
+        </fieldset>
       </div>
     </details>
   </section>
@@ -191,7 +197,7 @@
 <script>
 /* ===== ДАННЫЕ ===== */
 const DATA = { base_year: 2025, step: 5 };
-const MODEL_VERSION = "0.16";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
+const MODEL_VERSION = "0.17";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
 const SOURCE = "Данные: UN World Population Prospects 2024, medium variant (Data Portal ООН), лицензия CC BY 3.0 IGO.";
 
 // Страны в том же виде, в каком их собирает tools/build_data.js в countries_data.json.
@@ -268,11 +274,11 @@ const DEFAULTS = {};
 /* ===== МОДЕЛЬ ===== */
 // Технические константы метода. Интерфейс их не меняет; для исследований runModel(p, overrides) принимает другие значения любых из них
 const OPTION_DEFAULTS = {
-  asfr_sd: 5.0,     // стандартное отклонение возраста матери, лет: одинаково для всех стран (влияет слабо)
   k_full_age: 80,   // до этого возраста (начало группы) множитель смертности k действует полностью
   k_zero_age: 100   // с этого возраста (группа 100+) k не действует; между границами влияние k линейно убывает
 };
-const options = Object.assign({}, OPTION_DEFAULTS);   // действующие значения; их читают все функции метода
+const   options = Object.assign({}, OPTION_DEFAULTS);   // действующие значения; их читают все функции метода
+const DEFAULT_SD = 5.0;   // стандартное отклонение возраста матери, лет, для страны без собственного значения sd
 
 // Возрастной профиль чистой миграции: ключ — последний год возраста диапазона (включительно), значение — доля мигрантов
 // диапазона; доли нормируются на сумму. Внутри диапазона мигранты делятся поровну по годам возраста; пол поровну.
@@ -311,15 +317,27 @@ function erf(x) {
 }
 const normCdf = z => 0.5 * (1 + erf(z / Math.SQRT2));
 
-// ASFR по группам 15-19 ... 45-49 (рождений в год на женщину)
-function asfrWeights(p) {
+// Доли рождаемости по группам матерей 15–19 … 45–49: усечённая нормаль (15–50) с центром mu и отклонением sd
+function motherShares(mu, sd) {
   const w = [];
   for (let k = 0; k < 7; k++) {
-    const a = 15 + 5 * k, b = a + 5;
-    w.push(normCdf((b - p.mac) / options.asfr_sd) - normCdf((a - p.mac) / options.asfr_sd));
+    const a = 15 + 5 * k;
+    w.push(normCdf((a + 5 - mu) / sd) - normCdf((a - mu) / sd));
   }
-  const tot = w.reduce((s, x) => s + x, 0);
-  return w.map(x => p.tfr * (x / tot) / 5);
+  const tot = sum(w);
+  return w.map(x => x / tot);
+}
+
+// ASFR по группам 15-19 ... 45-49 (рождений в год на женщину). Центр mu подбирается бисекцией так, чтобы среднее
+// по серединам групп (17,5 ... 47,5) равнялось MAC
+function asfrWeights(p) {
+  let lo = 5, hi = 60;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    const mean = sum(motherShares(mid, p.sd).map((q, k) => q * (17.5 + 5 * k)));
+    if (mean < p.mac) lo = mid; else hi = mid;
+  }
+  return motherShares((lo + hi) / 2, p.sd).map(q => p.tfr * q / 5);
 }
 
 // Таблица смертности WPP с множителем k (m -> k*m). Для каждой группы из m и q берётся эффективная ширина
@@ -379,7 +397,9 @@ function setCountry(iso) {
     tfr: c.tfr_2025, mac: c.mac, srb: c.srb ?? 105, nmr: c.nmr, mprofile: c.migration_profile ?? DEFAULT_MIGRATION_PROFILE, e0m, e0f,
     tfr_on: false, tfr_end: c.tfr_2100 ?? c.tfr_2025, tfr_c: c.tfr_c ?? 0,
     e0m_on: false, e0m_end: c.e0m_2100 ?? e0m, e0m_c: c.e0m_c ?? 0,
-    e0f_on: false, e0f_end: c.e0f_2100 ?? e0f, e0f_c: c.e0f_c ?? 0
+    e0f_on: false, e0f_end: c.e0f_2100 ?? e0f, e0f_c: c.e0f_c ?? 0,
+    mac_on: false, mac_end: c.mac_2100 ?? c.mac, mac_c: c.mac_c ?? 0,
+    sd: c.sd ?? DEFAULT_SD
   });
 }
 
@@ -421,11 +441,11 @@ function runModel(p, overrides) {
     // параметры периода: значение траектории в середине периода
     const x = (y0 + DATA.step / 2 - DATA.base_year) / horizon;
     const drive = key => p[key + "_on"] ? p[key] + (p[key + "_end"] - p[key]) * pathShare(x, p[key + "_c"]) : p[key];
-    const tfrT = drive("tfr"), e0mT = drive("e0m"), e0fT = drive("e0f");
+    const tfrT = drive("tfr"), e0mT = drive("e0m"), e0fT = drive("e0f"), macT = drive("mac");
     const mo = e0mT === p.e0m ? Mo : mortalityFor(COUNTRY.mortality.male, e0mT);
     const fo = e0fT === p.e0f ? Fo : mortalityFor(COUNTRY.mortality.female, e0fT);
     const Sm = mo.S, Sf = fo.S;
-    const asfr = asfrWeights(Object.assign({}, p, { tfr: tfrT }));
+    const asfr = asfrWeights(Object.assign({}, p, { tfr: tfrT, mac: macT }));
 
     // смерти существующих групп
     let dM = 0, dF = 0;
@@ -475,7 +495,7 @@ function runModel(p, overrides) {
       population_start: popStart,
       population_end: { total: popEnd, m: sum(Mn), f: sum(Fn) },
       women_15_49_start: women1549,
-      drivers: { tfr: tfrT, e0_m: e0mT, e0_f: e0fT, k_m: mo.k, k_f: fo.k },
+      drivers: { tfr: tfrT, mac: macT, e0_m: e0mT, e0_f: e0fT, k_m: mo.k, k_f: fo.k },
       shares_end: { age_0_14: tot([0, 3]) / popEnd, age_15_64: tot([3, 13]) / popEnd, age_65_plus: tot([13, 21]) / popEnd },
       pyramid_end: { m: Mn.slice(), f: Fn.slice() }
     });
@@ -497,8 +517,8 @@ if (typeof document !== "undefined") {
   const storageKey = () => "popModel.v2." + ISO;   // настройки хранятся отдельно для каждой страны
   const TOAST_MS = 3000;
   const FIELDS = ["tfr", "e0m", "e0f", "mac", "srb", "nmr",
-                  "tfr_end", "tfr_c", "e0m_end", "e0m_c", "e0f_end", "e0f_c"];
-  const CHECKS = ["tfr_on", "e0m_on", "e0f_on"];
+                  "tfr_end", "tfr_c", "e0m_end", "e0m_c", "e0f_end", "e0f_c", "mac_end", "mac_c"];
+  const CHECKS = ["tfr_on", "e0m_on", "e0f_on", "mac_on"];
   const SELECTS = ["mprofile"];
 
   // Все элементы ищем один раз
@@ -512,7 +532,7 @@ if (typeof document !== "undefined") {
   };
   for (const k of FIELDS.concat(CHECKS, SELECTS)) ui.fields[k] = byId(k);
   ui.fields.mprofile.innerHTML = Object.entries(MIGRATION_PROFILES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
-  const TRAJ = ["tfr", "e0m", "e0f"];
+  const TRAJ = ["tfr", "e0m", "e0f", "mac"];
 
   let result = null;
   let toastTimer = null;

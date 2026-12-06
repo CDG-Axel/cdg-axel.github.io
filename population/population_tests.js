@@ -22,28 +22,31 @@ const VIEWPORTS = [[1100, 800], [1000, 800], [844, 390], [820, 800], [600, 800],
 const TOLERANCE_MLN = 0.05;                     // допуск сверки с эталонными числами, млн человек
 const require = createRequire(import.meta.url);
 
-// Эталонные результаты (млн человек, 2050 и 2100), снятые на данных версии 0.15: сработают, если расчёт изменится случайно
+// Эталонные результаты (млн человек, 2050 и 2100), снятые на данных версии 0.17: сработают, если расчёт изменится случайно
 const ALL_TRAJ = { tfr_on: true, e0m_on: true, e0f_on: true };
 const RUS_TRAJ = { ...ALL_TRAJ, tfr_c: 2.14, e0m_c: 0.58, e0f_c: 0.24 };   // затухания по рядам ООН
 const REFERENCE = [
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), базовый", over: {}, y2050: 1179.07, y2100: 414.77 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3", over: { tfr: 1.3 }, y2050: 1231.54, y2100: 558.91 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 2,1", over: { tfr: 2.1 }, y2050: 1384.06, y2100: 1161.44 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1260.77, y2100: 472.52 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1320.55, y2100: 626.57 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория TFR", over: { tfr_on: true }, y2050: 1194.79, y2100: 487.65 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1239.33, y2100: 546.87 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории", over: ALL_TRAJ, y2050: 1255.11, y2100: 621.95 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 27", over: { mac: 27 }, y2050: 1172.69, y2100: 394.56 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 31", over: { mac: 31 }, y2050: 1183.72, y2100: 430.56 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SRB 105", over: { srb: 105 }, y2050: 1179.13, y2100: 418.70 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR 0", over: { nmr: 0 }, y2050: 1185.31, y2100: 425.94 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR −1", over: { nmr: -1 }, y2050: 1152.61, y2100: 369.13 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), базовый", over: {}, y2050: 1178.97, y2100: 414.44 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3", over: { tfr: 1.3 }, y2050: 1231.42, y2100: 558.53 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 2,1", over: { tfr: 2.1 }, y2050: 1383.91, y2100: 1161.20 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), e0 80,2 / 85,9", over: { e0m: 80.2, e0f: 85.9 }, y2050: 1260.66, y2100: 472.18 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), TFR 1,3 и e0 +5", over: { tfr: 1.3, e0m: 80.65, e0f: 86.25 }, y2050: 1320.43, y2100: 626.17 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория TFR", over: { tfr_on: true }, y2050: 1194.68, y2100: 487.26 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектории e0", over: { e0m_on: true, e0f_on: true }, y2050: 1239.23, y2100: 546.53 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории", over: ALL_TRAJ, y2050: 1255.00, y2100: 621.55 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 27", over: { mac: 27 }, y2050: 1172.32, y2100: 393.43 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), MAC 31", over: { mac: 31 }, y2050: 1183.69, y2100: 430.46 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SRB 105", over: { srb: 105 }, y2050: 1179.03, y2100: 418.37 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR 0", over: { nmr: 0 }, y2050: 1185.21, y2100: 425.60 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), NMR −1", over: { nmr: -1 }, y2050: 1152.51, y2100: 368.82 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, типовой профиль", over: { ...RUS_TRAJ, nmr: 2.3 }, y2050: 134.24, y2100: 110.57 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, без профиля", over: { ...RUS_TRAJ, nmr: 2.3, mprofile: "none" }, y2050: 133.62, y2100: 103.35 },
-  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории, без ограничения k (k_full_age 100)", over: ALL_TRAJ, options: { k_full_age: 100 }, y2050: 1255.31, y2100: 633.54 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории, без ограничения k (k_full_age 100)", over: ALL_TRAJ, options: { k_full_age: 100 }, y2050: 1255.20, y2100: 633.14 },
   { iso: "RUS", name: "Россия, траектории, NMR 2,3, типовой профиль, без ограничения k", over: { ...RUS_TRAJ, nmr: 2.3 }, options: { k_full_age: 100 }, y2050: 134.38, y2100: 111.39 },
-  { iso: "RUS", name: "Россия, траектории, NMR 2", over: { ...RUS_TRAJ, nmr: 2 }, y2050: 133.14, y2100: 107.12 }
+  { iso: "RUS", name: "Россия, траектории, NMR 2", over: { ...RUS_TRAJ, nmr: 2 }, y2050: 133.14, y2100: 107.12 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), SD 5,45", over: { sd: 5.45 }, y2050: 1178.85, y2100: 414.94 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), траектория MAC 29,28 → 31,22 (c 8,2), SD 5,45", over: { mac_on: true, mac_end: 31.22, mac_c: 8.2, sd: 5.45 }, y2050: 1182.31, y2100: 430.20 },
+  { iso: "CHN_EMBEDDED", name: "Китай (встроенный), все траектории и MAC, SD 5,45", over: { ...ALL_TRAJ, mac_on: true, mac_end: 31.22, mac_c: 8.2, sd: 5.45 }, y2050: 1258.71, y2100: 640.48 }
 ];
 
 /* ===== Общие помощники ===== */
@@ -67,7 +70,7 @@ function loadModel() {
   const ctx = vm.createContext({ console });
   return vm.runInContext(code + `
 ;({ runModel, setCountry, DEFAULTS, COUNTRIES, MIGRATION_PROFILES, migrationWeights, lifeTable, mortalityFor,
-  isComplete, pathShare, asfrWeights, ageK, options, OPTION_DEFAULTS })`, ctx);
+  isComplete, pathShare, asfrWeights, ageK, options, OPTION_DEFAULTS, DEFAULT_SD })`, ctx);
 }
 
 function readCountriesFile() {
@@ -199,20 +202,39 @@ function testTrajectories(api, t) {
   const off = simulate(api, "CHN", { tfr: 1.2, tfr_end: 2.0 });
   t.check("флажок выключен — значение постоянно", off.periods.every(p => p.drivers.tfr === 1.2));
   t.check("pathShare(1, c) = 1", near(api.pathShare(1, 1.45), 1, 1e-12) && near(api.pathShare(1, 0), 1, 1e-12));
+
+  const macRun = simulate(api, "CHN", { mac_on: true, mac: 29, mac_end: 31, mac_c: 8.2 });
+  t.check("MAC периода идёт по траектории", macRun.periods.every((p, i) => near(p.drivers.mac, 29 + 2 * api.pathShare((5 * i + 2.5) / 75, 8.2), 1e-12)));
+  t.check("MAC: флажок выключен — значение постоянно", simulate(api, "CHN", { mac: 29, mac_end: 31 }).periods.every(p => p.drivers.mac === 29));
+  t.check("MAC: рост возраста матери в Китае увеличивает население 2100", popAt(macRun, 2100) > popAt(simulate(api, "CHN", { mac: 29 }), 2100));
+  for (const iso of Object.keys(api.COUNTRIES)) {
+    api.setCountry(iso);
+    const d = api.DEFAULTS, c = api.COUNTRIES[iso];
+    t.check(iso + ": траектория MAC по умолчанию: конец = mac_2100 или MAC, c = mac_c или 0", d.mac_end === (c.mac_2100 ?? c.mac) && d.mac_c === (c.mac_c ?? 0) && d.mac_on === false);
+    t.check(iso + ": траектория MAC выключена — расчёт как с постоянным MAC", popAt(simulate(api, iso, {}), 2100) === popAt(simulate(api, iso, { mac_end: d.mac + 3, mac_c: 5 }), 2100));
+  }
 }
 
 function testFertility(api, t) {
   console.log("Рождаемость");
   api.setCountry("CHN");
-  const asfr = api.asfrWeights({ tfr: 1.7, mac: 29.15 });
+  const sd = 5, mid = k => 17.5 + 5 * k;
+  const asfr = api.asfrWeights({ tfr: 1.7, mac: 29.15, sd });
   t.check("ASFR: 7 групп, сумма × 5 = TFR", asfr.length === 7 && near(sum(asfr) * 5, 1.7, 1e-9));
   t.check("ASFR: пик в группе 25–29 или 30–34", [2, 3].includes(asfr.indexOf(Math.max(...asfr))));
-  const wide = withOptions(api, { asfr_sd: 5.7 }, () => api.asfrWeights({ tfr: 1.7, mac: 29.15 }));
-  t.check("ASFR: другая SD в options меняет форму, но не TFR", near(sum(wide) * 5, 1.7, 1e-9) && wide[0] > asfr[0]);
-  const base = simulate(api, "CHN", {}), wideRun = simulate(api, "CHN", {}, { asfr_sd: 5.7 });
-  t.check("runModel: overrides попадают в результат, остальные константы по умолчанию", wideRun.options.asfr_sd === 5.7 && wideRun.options.k_full_age === 80 && base.options.asfr_sd === 5);
+  for (const mac of [22, 27, 29.15, 33, 38]) {
+    for (const s of [3, 5, 5.7, 9]) {
+      const w = api.asfrWeights({ tfr: 2, mac, sd: s });
+      t.check(`ASFR: средний возраст по серединам групп = MAC (MAC ${mac}, SD ${s})`, near(sum(w.map((x, k) => x * mid(k))) / sum(w), mac, 1e-6));
+    }
+  }
+  const wide = api.asfrWeights({ tfr: 1.7, mac: 29.15, sd: 5.7 });
+  t.check("ASFR: большая SD меняет форму, но не TFR", near(sum(wide) * 5, 1.7, 1e-9) && wide[0] > asfr[0]);
+  const base = simulate(api, "CHN", {}), wideRun = simulate(api, "CHN", { sd: 5.7 }), open = simulate(api, "CHN", {}, { k_full_age: 90 });
+  t.check("runModel: overrides попадают в результат, остальные константы по умолчанию", open.options.k_full_age === 90 && open.options.k_zero_age === 100 && base.options.k_full_age === 80);
   t.check("runModel: каждый расчёт начинается со значений по умолчанию", popAt(simulate(api, "CHN", {}), 2100) === popAt(base, 2100));
   t.check("runModel: другая SD меняет расчёт", popAt(wideRun, 2100) !== popAt(base, 2100));
+  t.check("SD страны попадает в параметры; без sd в данных — DEFAULT_SD", base.params.sd === (api.COUNTRIES.CHN.sd ?? api.DEFAULT_SD));
 }
 
 function testReference(api, t) {
@@ -312,6 +334,15 @@ async function testInteraction(browser, html, fileText, api, t) {
   t.check("флажок траектории снимает затемнение", !(await page.locator("#tr_tfr").getAttribute("class")).includes("off"));
   await page.uncheck("#tfr_on");
 
+  await page.fill("#mac_end", "32");
+  await page.fill("#mac_c", "5");
+  await page.check("#mac_on");
+  t.check("флажок MAC снимает затемнение", !(await page.locator("#tr_mac").getAttribute("class")).includes("off"));
+  t.check("траектория MAC пересчитывает карточку", near(await cardMln(page, 1), popAt(simulate(api, "CHN", { tfr: 1.3, mac_on: true, mac_end: 32, mac_c: 5 }), 2100) / 1e6, 0.01));
+  await page.uncheck("#mac_on");
+  await page.fill("#mac_end", String(api.DEFAULTS.mac_end));
+  await page.fill("#mac_c", String(api.DEFAULTS.mac_c));
+
   await page.selectOption("#mprofile", "none");
   t.check("профиль «без профиля» меняет результат", near(await cardMln(page, 1), popAt(simulate(api, "CHN", { tfr: 1.3, mprofile: "none" }), 2100) / 1e6, 0.01));
   t.check("профили в списке совпадают с кодом", (await page.$$eval("#mprofile option", o => o.map(x => x.value))).join() === Object.keys(api.MIGRATION_PROFILES).join());
@@ -363,7 +394,7 @@ async function testInteraction(browser, html, fileText, api, t) {
   t.check("JSON: страна и параметры", copied.country.iso3 === "CHN" && copied.params.tfr === 1.2);
   const docVersion = fs.readFileSync(path.join(PROJECT_DIR, "population_model.md"), "utf8").match(/Версия (\d+\.\d+)/)?.[1];
   t.check("JSON: версия модели совпадает с документацией", copied.model === "Population model v" + docVersion);
-  t.check("JSON: константы и калибровка", copied.constants.asfr_sd === 5 && copied.constants.k_full_age === 80 && copied.constants.k_zero_age === 100 && Number.isFinite(copied.calibration.k_m));
+  t.check("JSON: константы и калибровка", copied.constants.k_full_age === 80 && copied.constants.k_zero_age === 100 && Number.isFinite(copied.calibration.k_m));
   t.check("JSON: 15 периодов и ряд ООН из 76 лет", copied.periods.length === 15 && copied.wpp_reference.population.length === 76);
   t.check("JSON: у каждого периода пирамида 21 × 2", copied.periods.every(p => p.pyramid_end.m.length === 21 && p.pyramid_end.f.length === 21));
   t.check("кнопка копирования показывает отметку", (await page.locator("#copy").getAttribute("class")).includes("done"));
