@@ -36,6 +36,18 @@
       {"crystals":4755,"remaining":360,"rewards":0},
       {"crystals":5114,"remaining":1,"rewards":0}
     ]},
+    {"name": "Crystal Hunt 25 Bloom", "page": "crystal-hunt-calc.html", "type": "25", "variant": "Bloom", "vip": false, "samples": [
+      {"crystals":0,"remaining":5115,"rewards":915},
+      {"crystals":1,"remaining":5114,"rewards":915},
+      {"crystals":59,"remaining":5056,"rewards":915},
+      {"crystals":60,"remaining":5055,"rewards":880},
+      {"crystals":61,"remaining":5054,"rewards":880},
+      {"crystals":134,"remaining":4981,"rewards":880},
+      {"crystals":135,"remaining":4980,"rewards":840},
+      {"crystals":1000,"remaining":4115,"rewards":640},
+      {"crystals":4755,"remaining":360,"rewards":0},
+      {"crystals":5114,"remaining":1,"rewards":0}
+    ]},
     {"name": "Lightning Lane vip=false", "page": "lightning-lane-calc.html", "type": null, "vip": false, "samples": [
       {"crystals":0,"remaining":8100,"rewards":1110},
       {"crystals":19,"remaining":8081,"rewards":1110},

@@ -217,10 +217,13 @@ const formatGolden = (g) => '{\n  "scenarios": [\n' + g.scenarios.map(s =>
     await page.reload();
     check('variants: Bloom is restored after reload', await cls('#variantBloom') && (await tableText()).includes('💧 15'));
     await page.click('#type25');
-    check('variants: Bloom has no data for 25 stages: disabled, falls back to Regular',
-      await page.locator('#variantBloom').isDisabled() && await cls('#variantRegular') && !(await tableText()).includes('💧'));
+    check('variants: Bloom stays selected on 25 stages and has its own rewards (stage 16: 💧 25)',
+      await cls('#variantBloom') && await page.locator('#variantBloom').isEnabled() && (await tableText()).includes('💧 25'));
     await page.click('#type20');
-    check('variants: back on 20 stages Regular stays selected and Bloom is enabled again', await cls('#variantRegular') && await page.locator('#variantBloom').isEnabled());
+    check('variants: back on 20 stages Bloom is still selected', await cls('#variantBloom') && (await tableText()).includes('💧 15'));
+    await page.evaluate(() => localStorage.setItem('hs_calc_Crystal', JSON.stringify({ type: '20', variant: 'Nope', crystals: 0 })));
+    await page.reload();
+    check('variants: an unknown saved variant falls back to Regular', await cls('#variantRegular') && !(await tableText()).includes('💧'));
     check('variants: no JS errors', errs.length === 0, errs.join('|'));
     await ctx.close();
   }
