@@ -6,8 +6,9 @@ const DATA_DIR = ".";                         // каталог с выгруз�
 const INPUT_FILES = ["Array params.csv", "Single Params.csv", "ASFR.csv"];
 const OUTPUT_FILE = "countries_data.json";     // если файл уже есть, он обновляется, а не создаётся заново
 const OUTPUT_DATA = "indicators_all.csv";      // все прочитанные значения, компактно, в формате выгрузки (для передачи исполнителям)
-// Поля выгрузки, которые попадают в OUTPUT_DATA; названия, порядок, кавычки и числа остаются как в первом входном файле
+// Поля выгрузки, которые попадают в OUTPUT_DATA; названия и порядок колонок и значения остаются как в первом входном файле
 const KEPT_FIELDS = ["IndicatorId", "VariantId", "Iso3", "SexId", "Time", "AgeStart", "Value"];
+const DUP_LIMIT = 20;                          // сколько расхождений между повторами строк выводится в отчёте (счётчик общий)
 const VARIANT_ID = 4;                          // 4 = Median
 const BASE_YEAR = 2025, END_YEAR = 2100;
 const SEX = { 1: "male", 2: "female", 3: "both" };
@@ -38,33 +39,56 @@ function newCountry(name) {
 }
 
 /* Разбор CSV: деление по запятым вне кавычек (в именах вроде "m(x,n)" есть запятые). Возвращает названия колонок и строки;
-   у строки fields — значения полей KEPT_FIELDS в том виде, как они записаны в файле */
+   у строки fields — значения полей KEPT_FIELDS в том виде, как они записаны в файле; file и line — откуда строка (номер строки в файле, заголовок — первая) */
 function readCsv(file) {
     const text = fs.readFileSync(path.join(DATA_DIR, file), "utf8").replace(/^\uFEFF/, "");   // файлы с BOM
-    const [head, ...lines] = text.split(/\r?\n/).filter(Boolean);
+    const [head, ...lines] = text.split(/\r?\n/).map((text, i) => ({ text, line: i + 1 })).filter(l => l.text);
     const split = l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(s => s.replace(/^"|"$/g, ""));
-    const col = Object.fromEntries(split(head).map((h, i) => [h, i]));
-    const rows = lines.map(split).map(f => ({
+    const col = Object.fromEntries(split(head.text).map((h, i) => [h, i]));
+    const rows = lines.map(l => ({ f: split(l.text), line: l.line })).map(({ f, line }) => ({
         id: +f[col.IndicatorId], variant: +f[col.VariantId], iso3: f[col.Iso3], name: f[col.Location],
         sex: SEX[f[col.SexId]], year: +f[col.Time], age: +f[col.AgeStart], value: parseFloat(f[col.Value]),
-        fields: Object.fromEntries(KEPT_FIELDS.map(k => [k, f[col[k]]]))
+        fields: Object.fromEntries(KEPT_FIELDS.map(k => [k, f[col[k]]])), file, line
     }));
     return { head: Object.keys(col), rows };
 }
 
-/* Записывает OUTPUT_DATA: поля KEPT_FIELDS в порядке первого входного файла, строки как в выгрузке (в кавычках, CRLF, BOM), без повторов,
-   по порядку показатель, вариант, страна, пол, год, возраст */
-function writeIndicators(head, rows) {
-    const cols = head.filter(h => KEPT_FIELDS.includes(h)), keyCols = cols.filter(c => c !== "Value"), unique = new Map();
-    for (const { fields } of rows) {
-        const key = keyCols.map(c => fields[c]).join("|"), old = unique.get(key);
-        if (!old) unique.set(key, fields);
-        else if (old.Value !== fields.Value) console.log(`Предупреждение: ${key} — разные значения ${old.Value} и ${fields.Value}, оставлено первое`);
+/* Убирает повторы ключа (все поля KEPT_FIELDS, кроме Value): остаётся первая строка, одинаково для OUTPUT_DATA и OUTPUT_FILE.
+   Повтор с тем же значением безвреден, его только считаем. Повтор с другим значением — расхождение источников, возможная ошибка:
+   считаем все, а где они встретились (файл и строка обеих записей), запоминаем не более DUP_LIMIT */
+function dropDuplicates(rows) {
+    const keyCols = KEPT_FIELDS.filter(c => c !== "Value"), unique = new Map(), conflicts = [];
+    let same = 0, differ = 0;
+    for (const r of rows) {
+        const key = keyCols.map(c => r.fields[c]).join("|"), first = unique.get(key);
+        if (!first) unique.set(key, r);
+        else if (first.fields.Value === r.fields.Value) same++;
+        else {
+            differ++;
+            if (conflicts.length < DUP_LIMIT) conflicts.push(`${key}: ${first.fields.Value} (${first.file}:${first.line}) и ${r.fields.Value} (${r.file}:${r.line})`);
+        }
     }
+    return { rows: [...unique.values()], same, differ, conflicts };
+}
+
+/* Строки отчёта о повторах */
+function describeDuplicates({ same, differ, conflicts }) {
+    const lines = [`Повторы строк: с теми же значениями ${same}, с разными ${differ}`];
+    if (differ) {
+        lines.push("Предупреждение: разные значения одного ключа (ключ: значения в файле:строке; оставлено первое)", ...conflicts.map(c => "  " + c));
+        if (differ > conflicts.length) lines.push(`  … и ещё ${differ - conflicts.length}`);
+    }
+    return lines;
+}
+
+/* Записывает OUTPUT_DATA: поля KEPT_FIELDS в порядке первого входного файла, строки как в выгрузке (CRLF, BOM; кавычки только у полей, где они нужны),
+   по порядку показатель, вариант, страна, пол, год, возраст; rows — уже без повторов */
+function writeIndicators(head, rows) {
+    const cols = head.filter(h => KEPT_FIELDS.includes(h));
     const order = ["IndicatorId", "VariantId", "Iso3", "SexId", "Time", "AgeStart"].filter(c => cols.includes(c));
     const cmp = (a, b) => (isNaN(a) || isNaN(b)) ? String(a).localeCompare(b) : a - b;
-    const list = [...unique.values()].sort((a, b) => { for (const c of order) { const d = cmp(a[c], b[c]); if (d) return d; } return 0; });
-    const line = vals => vals.map(v => `"${v}"`).join(",");
+    const list = rows.map(r => r.fields).sort((a, b) => { for (const c of order) { const d = cmp(a[c], b[c]); if (d) return d; } return 0; });
+    const line = vals => vals.map(v => /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",");
     const text = "\uFEFF" + [line(cols), ...list.map(f => line(cols.map(c => f[c])))].join("\r\n") + "\r\n";
     fs.writeFileSync(path.join(DATA_DIR, OUTPUT_DATA), text);
     console.log(`Записано: ${path.join(DATA_DIR, OUTPUT_DATA)} (${list.length} строк)`);
@@ -198,19 +222,14 @@ function main() {
         : { source: "UN WPP 2024, Data Portal, Median", countries: {} };
     // добавляем в уже существующие страны поля, появившиеся в схеме позже
     for (const [k, c] of Object.entries(data.countries)) data.countries[k] = Object.assign(newCountry(c.name), c);
-    const series = {}, allRows = [];
-    let head = null;
-    for (const file of INPUT_FILES) {
-        const csv = readCsv(file);
-        head ??= csv.head;
-        allRows.push(...csv.rows);
-        for (const r of csv.rows) {
-            if (r.variant !== VARIANT_ID || !Number.isFinite(r.value)) continue;
-            const c = data.countries[r.iso3] ??= newCountry(r.name);
-            if (!collect(series, r)) apply(c, r);
-        }
+    const series = {}, inputs = INPUT_FILES.map(readCsv), dup = dropDuplicates(inputs.flatMap(csv => csv.rows));
+    describeDuplicates(dup).forEach(l => console.log(l));
+    for (const r of dup.rows) {
+        if (r.variant !== VARIANT_ID || !Number.isFinite(r.value)) continue;
+        const c = data.countries[r.iso3] ??= newCountry(r.name);
+        if (!collect(series, r)) apply(c, r);
     }
-    writeIndicators(head, allRows);
+    writeIndicators(inputs[0].head, dup.rows);
     const fitInfo = {};
     for (const [iso3, s] of Object.entries(series)) fitInfo[iso3] = fillFromSeries(data.countries[iso3], s);
     // массивы чисел — в одну строку, чтобы файл читался глазами
