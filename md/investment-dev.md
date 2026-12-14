@@ -70,7 +70,7 @@
 
 Google Analytics подключается универсальным модулем согласия, независимым от приложения: `css/consent.css` и `js/consent.js` ничего не импортируют из проекта, а `investment.js` о них не знает. Модуль используется и в других проектах, общая инструкция по подключению лежит в его `consent-banner.html`.
 
-В `investment.html` стили подключены в `<head>`, а разметка баннера (`#cookie-banner`) и `<script type="module" src="js/consent.js?key=…">` стоят перед `investment.js`. `key` — идентификатор Google Analytics; `allowed` не указан, поэтому все рекламные параметры запрещены.
+В `investment.html` стили подключены в `<head>`, а разметка баннера (`#cookie-banner`) и `<script type="module" src="js/consent.js">` стоят перед `investment.js`. Идентификатор Google Analytics задан атрибутом `data-ga-key` баннера; `data-ga-allowed` не указан, поэтому все рекламные параметры запрещены.
 
 Скрипт `gtag.js` не загружается, пока посетитель не нажал «Принять», поэтому собственного Google tag на странице быть не должно: иначе аналитика заработает без согласия. Выбор посетителя модуль хранит в `localStorage`.
 

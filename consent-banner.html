@@ -9,15 +9,22 @@
   В href и src ниже нужно прописать те пути, по которым они лежат в проекте
   (например, styles/consent.css и code/consent.js).
 
-  ШАГ 1. Удалить старый Google tag, если он есть.
-    Нужно удалить со страницы (или из общего шаблона) всё, что относится к Google Analytics:
-      - <script async src="https://www.googletagmanager.com/gtag/js?id=..."></script>
-      - блок с window.dataLayer, function gtag(), gtag('js', ...) и gtag('config', ...)
-    Если оставить их, аналитика будет работать без согласия посетителя.
-    Если проект сам вызывает gtag('event', ...), эти вызовы продолжат работать:
-    модуль создаёт глобальную gtag, а до согласия её вызовы ничего не делают.
-    Вызовы из скриптов, которые выполняются до consent.js, нужно писать
-    как window.gtag?.('event', ...), потому что на тот момент gtag ещё не создана.
+  ШАГ 1. Идентификатор Google Analytics.
+    Если на странице уже есть Google tag:
+      удалить его целиком (со страницы или из общего шаблона), а идентификатор из него
+      (вида G-XXXXXXXXXX) подставить в атрибут data-ga-key баннера (см. шаг 3).
+      Удалить нужно:
+        - <script async src="https://www.googletagmanager.com/gtag/js?id=..."></script>
+        - блок с window.dataLayer, function gtag(), gtag('js', ...) и gtag('config', ...)
+      Идентификатор указан и в адресе gtag/js?id=..., и в gtag('config', '...').
+      Если оставить старый тег, аналитика будет работать без согласия посетителя.
+    Если Google tag на странице нет:
+      заменить G-XXXXXXXXXX в атрибуте data-ga-key на реальный идентификатор проекта
+      (в Google Analytics: Администратор -> Потоки данных -> ваш поток -> Идентификатор
+      показателя). Без замены аналитика не запустится.
+    Вызовы gtag('event', ...) в коде проекта менять не нужно: модуль создаёт глобальную
+    gtag, а до согласия её вызовы ничего не делают. Скрипты, которые выполняются
+    раньше consent.js, должны вызывать window.gtag?.(...).
 
   ШАГ 2. Подключить стили.
     Строку <link> ниже желательно перенести в <head> страницы.
@@ -25,19 +32,19 @@
   ШАГ 3. Вставить разметку баннера.
     Блок <div id="cookie-banner"> нужно поместить в HTML страницы перед </body>.
     Он должен лежать прямо в HTML, а не создаваться скриптами позже.
-    Текст баннера можно менять, а ссылку /privacy нужно заменить
-    на страницу политики конфиденциальности проекта.
-    Кнопки находятся по атрибутам data-consent="accept" и data-consent="decline",
-    эти атрибуты менять нельзя.
+      - data-ga-key: идентификатор Google Analytics проекта (см. шаг 1);
+      - data-ga-allowed (необязательный): по умолчанию рекламные параметры запрещены.
+        Чтобы разрешить их, нужно указать буквы разрешаемых параметров:
+          s = ad_storage, u = ad_user_data, p = ad_personalization
+        Например: data-ga-allowed="sup"
+      - текст баннера можно менять, а ссылку privacy.html нужно заменить
+        на страницу политики конфиденциальности проекта;
+      - кнопки находятся по атрибутам data-consent="accept" и data-consent="decline",
+        эти атрибуты менять нельзя.
 
   ШАГ 4. Подключить скрипт.
     Тег <script> ниже ставится сразу после баннера, перед </body>.
-      - вместо G-XXXXXXXXXX нужно указать идентификатор Google Analytics проекта;
-      - type="module" обязателен, async добавлять нельзя;
-      - по умолчанию рекламные параметры запрещены. Чтобы разрешить их,
-        нужно добавить к адресу &allowed= и буквы разрешаемых параметров:
-          s = ad_storage, u = ad_user_data, p = ad_personalization
-        Например: consent.js?key=G-XXXXXXXXXX&allowed=sup
+    type="module" обязателен, async добавлять нельзя. Параметры скрипту не нужны.
 
   ШАГ 5. Добавить элемент для сброса выбора (по желанию).
     Любому элементу страницы нужно добавить атрибут data-consent="reset".
@@ -54,14 +61,14 @@
 -->
 
 <!-- Шаг 2: желательно перенести в <head> -->
-<link href="/css/consent.css" rel="stylesheet">
+<link href="css/consent.css" rel="stylesheet">
 
 <!-- Шаг 3: разметка баннера, перед </body> -->
-<div id="cookie-banner" role="region" aria-label="Настройки cookie">
+<div id="cookie-banner" data-ga-key="G-XXXXXXXXXX" role="region" aria-label="Настройки cookie">
   <span>
     Мы используем Google Analytics (cookie), чтобы понимать посещаемость и типы устройств.
     Аналитика включится только с вашего согласия.
-    <a href="/privacy">Подробнее</a>
+    <a href="privacy.html">Подробнее</a>
   </span>
   <div class="cb-actions">
     <button type="button" data-consent="decline">Отклонить</button>
@@ -70,4 +77,4 @@
 </div>
 
 <!-- Шаг 4: сразу после баннера, перед </body> -->
-<script type="module" src="/js/consent.js?key=G-XXXXXXXXXX"></script>
+<script type="module" src="js/consent.js"></script>

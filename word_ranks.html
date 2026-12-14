@@ -82,6 +82,7 @@
         .seg span { padding: 8px 10px; white-space: nowrap; }
     }
 </style>
+<link href="css/consent.css" rel="stylesheet">
 </head>
 <body>
 <main>
@@ -103,6 +104,7 @@
             <div class="menu" id="menu" hidden>
                 <button id="menuSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Настройки</button>
                 <button id="menuCopyWords" title="Слова от лёгких к трудным, через запятую"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Копировать слова по сложности</button>
+                <button id="menuCookie" data-consent="reset"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9 3 3 0 0 0 3 3 3 3 0 0 0 3 3 3 3 0 0 0 3 3z"/><circle cx="9" cy="10" r=".6"/><circle cx="8" cy="15" r=".6"/><circle cx="14" cy="15" r=".6"/></svg>Настройки cookie</button>
             </div>
         </div>
     </div>
@@ -672,5 +674,17 @@ loadCorpus(corpus)
     })
     .catch(error => { $("meta").textContent = `Не удалось загрузить список слов: ${error.message}`; });
 </script>
+<div id="cookie-banner" data-ga-key="G-VCTDGHCKB3" role="region" aria-label="Настройки cookie">
+  <span>
+    Мы используем Google Analytics (cookie), чтобы понимать посещаемость и типы устройств.
+    Аналитика включится только с вашего согласия.
+    <a href="privacy.html">Подробнее</a>
+  </span>
+  <div class="cb-actions">
+    <button type="button" data-consent="decline">Отклонить</button>
+    <button type="button" data-consent="accept">Принять</button>
+  </div>
+</div>
+<script type="module" src="js/consent.js"></script>
 </body>
 </html>

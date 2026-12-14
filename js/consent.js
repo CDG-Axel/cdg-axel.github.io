@@ -1,7 +1,7 @@
-const params = new URL(import.meta.url).searchParams;
+const banner = document.getElementById('cookie-banner');
 
-const GA_ID = params.get('key');
-const ALLOWED = params.get('allowed') || '';
+const GA_ID = banner?.dataset.gaKey;
+const ALLOWED = banner?.dataset.gaAllowed || '';
 const STORAGE_KEY = 'analytics_consent';
 const GRANTED = 'granted';
 const GOOGLE_COOKIE = /^(_ga(_.*)?|_gid|_gat.*)$/;
@@ -72,7 +72,6 @@ function resetConsent() {
 }
 
 function showBanner() {
-  const banner = document.getElementById('cookie-banner');
   banner.style.display = 'flex';
 
   function applyChoice(choice) {
@@ -89,7 +88,7 @@ function start() {
   window.gtag = gtag;
 
   if (!GA_ID) {
-    console.warn('consent.js: не указан параметр key, аналитика не запускается');
+    console.warn('consent.js: не найден #cookie-banner или у него нет атрибута data-ga-key, аналитика не запускается');
     return;
   }
 
