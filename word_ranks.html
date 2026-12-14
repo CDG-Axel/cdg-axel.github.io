@@ -19,6 +19,7 @@
     main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
     h1 { font-size: 1.5rem; margin: 0 0 4px; }
     .muted { color: var(--muted); }
+    #curText { white-space: nowrap; }
     textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; resize: vertical; }
     textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
     .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
@@ -87,7 +88,7 @@
     <h1>Редкость английских слов</h1>
     <p id="meta" class="muted">Загрузка списка слов…</p>
     <textarea id="input" rows="5" placeholder="mutter, trade, helpful, thicket" spellcheck="false" autofocus aria-label="Слова для проверки" aria-describedby="inputHint"></textarea>
-    <p id="inputHint" class="muted" style="margin:4px 0 0;font-size:.85rem">Слова через пробел, запятую или с новой строки; можно вставить целый текст<span class="mouseOnly">. Ctrl+Enter — проверить, Ctrl+клик — переход к слову</span>.</p>
+    <p id="inputHint" class="muted" style="margin:4px 0 0;font-size:.85rem">Слова через пробел, запятую или с новой строки; можно вставить целый текст<span class="mouseOnly">. Ctrl+Enter — проверить, Ctrl+клик — переход к слову</span>.<span id="curWord" title="Текущее слово" hidden> ⇒ <span id="curText"></span></span></p>
     <div class="row">
         <button id="go">Проверить</button>
         <div class="seg" id="corpusGroup" role="radiogroup" aria-label="Словарь"></div>
@@ -254,6 +255,7 @@ function loadCorpus(c) {
 }
 
 const WORD_RE = /\p{L}+(?:'\p{L}+)*/gu;
+const NOT_FOUND = "?";   // значок «слова нет в словаре» в сводке и в подсказке под полем
 
 // Приводит слово из текста к виду, в котором оно ищется в словаре: нижний регистр, без 's, n't и т. п.
 function cleanToken(token) {
@@ -269,10 +271,10 @@ function parseWords(text) {
     return [...new Set(tokens.map(cleanToken).filter(Boolean))];
 }
 
-// Слово под позицией курсора (позиция на краю слова тоже считается его), или null.
-function wordAt(text, position) {
+// Слово под позицией курсора (позиция на краю слова тоже считается его) или под выделением, целиком лежащим внутри слова; иначе null.
+function wordAt(text, position, end = position) {
     for (const match of normalizeApostrophes(text).matchAll(WORD_RE)) {
-        if (position >= match.index && position <= match.index + match[0].length) return cleanToken(match[0]) || null;
+        if (position >= match.index && end <= match.index + match[0].length) return cleanToken(match[0]) || null;
     }
     return null;
 }
@@ -332,7 +334,14 @@ function render(rows) {
             star.style.color = `var(--l${level})`;
             summary.append(i ? ", " : "", star, ` - ${rows.filter(row => row.level === level).length}`);
         });
-        summary.append(`; не найдено - ${rows.filter(row => row.rank === null).length}`);
+        const missing = rows.filter(row => row.rank === null).length;
+        if (missing) {
+            const mark = document.createElement("span");
+            mark.className = "muted";
+            mark.title = "не найдено";
+            mark.textContent = NOT_FOUND;
+            summary.append(", ", mark, ` - ${missing}`);
+        }
     }
 }
 
@@ -541,6 +550,36 @@ new ResizeObserver(() => {
         if (input.style.height) save(HEIGHT_KEY, String(Math.round(parseFloat(input.style.height))));
     }, 500);
 }).observe(input);
+// Текущее слово: пока поле ввода активно, под ним в подсказке показывается слово под курсором (или выделенное целиком слово) и его уровень.
+function updateCurrentWord() {
+    const entry = ready.get(corpus.id);
+    const word = document.activeElement === input && entry && entry.lite === lite
+        ? wordAt(input.value, input.selectionStart, input.selectionEnd) : null;
+    $("curWord").hidden = !word;
+    if (!word) return;
+    const row = lookup(entry.data, word);
+    const parts = [word, " ("];
+    if (row.rank === null) {
+        const mark = document.createElement("span");
+        mark.textContent = NOT_FOUND;
+        parts.push(mark);
+    } else {
+        const level = document.createElement("span");
+        level.style.color = `var(--l${row.level})`;
+        level.textContent = `${row.level}★`;
+        parts.push(level, `, #${row.rank}`);
+    }
+    $("curText").replaceChildren(...parts, ")");
+}
+let currentQueued = false;
+function scheduleCurrentWord() {
+    if (currentQueued) return;
+    currentQueued = true;
+    requestAnimationFrame(() => { currentQueued = false; updateCurrentWord(); });
+}
+for (const type of ["input", "click", "keyup", "select", "focus", "blur", "touchend"]) input.addEventListener(type, scheduleCurrentWord);
+document.addEventListener("selectionchange", scheduleCurrentWord);
+
 // Ctrl/Cmd+клик по слову: переход к его строке в таблице (прокрутку и вспышку делает браузер через якорь).
 let lastClicked = null;   // последнее слово, по которому кликали с Ctrl: попадает в скопированную ссылку как #слово
 input.addEventListener("click", async event => {
@@ -625,6 +664,7 @@ if (startText) input.value = startText;
 loadCorpus(corpus)
     .then(async entry => {
         showMeta(entry);
+        scheduleCurrentWord();
         if (startText) {
             await analyze();
             if (startHash) jumpToRow(startHash);
