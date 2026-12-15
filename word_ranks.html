@@ -58,7 +58,7 @@
     @media (hover: none) { .mouseOnly { display: none; } }
     tr { scroll-margin-top: 16px; }
     @keyframes pick { from { background-color: color-mix(in srgb, var(--accent) 35%, transparent); } to { background-color: transparent; } }
-    tr:target > td { animation: pick 1.5s ease-out; }
+    tr.picked > td { animation: pick 1.5s ease-out; }
     td:nth-child(3) { color: var(--accent); font-weight: 600; }
     td:nth-child(4) { color: var(--muted); }
     /* noinspection CssUnusedSymbol */
@@ -428,13 +428,6 @@ function buildSearch(words) {
     return { search: used ? `${head}&words=${encoded.slice(0, used).join(",")}` : head, used };
 }
 
-// Обновляет адресную строку. Если все слова не поместились, в адресе остаются только настройки: текст хранится в localStorage,
-// а поделиться списком можно кнопкой копирования ссылки (там показывается предупреждение).
-function updateUrl(words) {
-    const { search, used } = buildSearch(words);
-    history.replaceState(null, "", used === words.length ? search : buildSearch([]).search);
-}
-
 let toastTimer = 0;
 
 // Всплывающее уведомление; delay откладывает показ, duration (мс) скрывает само, 0 - до hideToast().
@@ -458,7 +451,6 @@ async function analyze() {
     const current = corpus;
     const variant = lite;
     const words = parseWords(input.value);
-    updateUrl(words);
     let entry = ready.get(current.id);
     if (entry && entry.lite === variant) {
         hideToast();
@@ -582,22 +574,24 @@ function scheduleCurrentWord() {
 for (const type of ["input", "click", "keyup", "select", "focus", "blur", "touchend"]) input.addEventListener(type, scheduleCurrentWord);
 document.addEventListener("selectionchange", scheduleCurrentWord);
 
-// Ctrl/Cmd+клик по слову: переход к его строке в таблице (прокрутку и вспышку делает браузер через якорь).
-let lastClicked = null;   // последнее слово, по которому кликали с Ctrl: попадает в скопированную ссылку как #слово
+// Ctrl/Cmd+клик по слову: прокрутка к его строке в таблице со вспышкой; адрес страницы не меняется.
 input.addEventListener("click", async event => {
     if (!event.ctrlKey && !event.metaKey) return;
     const word = wordAt(input.value, input.selectionStart);
     if (!word) return;
-    lastClicked = word;
     if (!$(rowId(word))) await analyze();
-    if ($(rowId(word))) location.replace(`#${rowId(word)}`);
+    const row = $(rowId(word));
+    if (!row) return;
+    row.classList.remove("picked");
+    void row.offsetWidth;   // перезапуск анимации, если строку выбирают повторно
+    row.classList.add("picked");
+    row.scrollIntoView({ block: "start" });
 });
 copyButton.onclick = async () => {
     await analyze();
     const words = parseWords(input.value);
     const { search, used } = buildSearch(words);
     const link = new URL(search, location.href);
-    if (lastClicked && words.slice(0, used).includes(lastClicked)) link.hash = rowId(lastClicked);
     try {
         await navigator.clipboard.writeText(link.href);
         copyButton.classList.add("done");
@@ -651,26 +645,17 @@ $("dlgSave").onclick = () => {
     analyze();
 };
 
-// Переход к строке слова из #слово в адресе (прокрутку и вспышку делает браузер через якорь).
-function jumpToRow(hash) {
-    let id;
-    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
-    if (id && $(id)) location.replace(`#${id}`);
-}
-
 // Слова из адреса открываются всегда; если их там нет, берётся текст, сохранённый в localStorage.
+// Параметры читаются один раз, после чего адрес сразу очищается (до загрузки аналитики): введённые слова остаются только в браузере.
 const initial = new URLSearchParams(location.search).get("words");
 const startText = initial ? initial.split(",").join(", ") : saved(TEXT_KEY);
-const startHash = location.hash;   // проверка перезаписывает адрес и сбрасывает #слово, поэтому запоминаем его заранее
+if (location.search || location.hash) history.replaceState(null, "", location.pathname);
 if (startText) input.value = startText;
 loadCorpus(corpus)
     .then(async entry => {
         showMeta(entry);
         scheduleCurrentWord();
-        if (startText) {
-            await analyze();
-            if (startHash) jumpToRow(startHash);
-        }
+        if (startText) await analyze();
     })
     .catch(error => { $("meta").textContent = `Не удалось загрузить список слов: ${error.message}`; });
 </script>
