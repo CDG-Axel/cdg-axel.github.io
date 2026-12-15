@@ -140,6 +140,8 @@
 </dialog>
 
 <script>
+// ===== Константы =====
+
 const CORPORA = [
     { id: "all", label: "Все книги", full: "json/ranks.web.gz", lite: "json/ranks_lite.web.gz" },
     { id: "fiction", label: "Проза", full: "json/ranks_fiction.web.gz", lite: "json/ranks_fiction_lite.web.gz" },
@@ -147,60 +149,146 @@ const CORPORA = [
     { id: "us", label: "US", full: "json/ranks_US.web.gz", lite: "json/ranks_US_lite.web.gz" },
 ];
 const DEFAULT_BOUNDS = [1000, 4000, 10000, 30000];
-const MAX_URL_LENGTH = 7950;   // путь с запросом, в символах после кодирования; небольшой запас под #слово
+const MAX_URL_LENGTH = 7950;   // путь с запросом, в символах после кодирования
 const DRAFT_DELAY = 3000;      // мс: сколько ждать после ввода, прежде чем сохранить текст в localStorage
-const BOUNDS_KEY = "wordRanksBounds";
-const CORPUS_KEY = "wordRanksCorpus";
-const SORT_KEY = "wordRanksSort";
-const LITE_KEY = "wordRanksLite";
-const TEXT_KEY = "wordRanksText";
-const HEIGHT_KEY = "wordRanksTextHeight";
+const STORAGE_KEY = "wordRanks";   // все сохраняемые параметры лежат в localStorage одним объектом под этим ключом
+const WORD_RE = /\p{L}+(?:'\p{L}+)*/gu;
+const NOT_FOUND = "?";   // значок «слова нет в словаре» в сводке и в подсказке под полем
+const COLUMNS = {        // столбцы таблицы: направление сортировки по умолчанию
+    word: { dir: 1 },
+    rank: { dir: 1 },
+    perMillion: { dir: -1 },
+    volumes: { dir: -1 },
+    level: { dir: -1 },
+};
+const DEFAULT_SORT = [{ key: "level", dir: -1 }, { key: "word", dir: 1 }];
+
+// ===== Элементы страницы =====
+
 const $ = id => document.getElementById(id);
 const input = $("input");
 const table = $("table");
+const summary = $("summary");
+const meta = $("meta");
 const toast = $("toast");
 const copyButton = $("copy");
+const menu = $("menu");
+const menuButton = $("menuBtn");
 const dialog = $("dlg");
+const dialogError = $("dlgError");
 const liteCheckbox = $("lite");
 const liteHint = $("liteHint");
-const dialogError = $("dlgError");
 const boundInputs = [0, 1, 2, 3].map(i => $(`b${i}`));
-for (const field of boundInputs) {
-    field.oninput = () => { field.value = field.value.replace(/\D/g, ""); };   // только цифры, длину ограничивает maxlength
-}
+const currentWord = $("curWord");
+const currentText = $("curText");
+
+// ===== Состояние (значения задаёт init) =====
+
+// Личное состояние: сохраняется в localStorage целиком (save) и меняется только действиями пользователя.
+const state = {
+    bounds: [...DEFAULT_BOUNDS],                      // границы уровней по рангу: четыре числа по возрастанию
+    corpus: CORPORA[0].id,                            // id корпуса
+    lite: true,                                       // true: сокращённый словарь, false: полный
+    sort: DEFAULT_SORT.map(item => ({ ...item })),    // сортировка таблицы: [основной ключ, дополнительный]
+    text: "",                                         // черновик текста
+    height: 0,                                        // высота поля ввода в пикселях, 0 - не задана
+};
+// Переопределения из адреса (только bounds и corpus): живут в памяти до перезагрузки и не сохраняются. Когда пользователь
+// сам меняет такую настройку, она записывается в state, а переопределение убирается.
+const link = {};
+let view = null;          // результат последней проверки: { rows }
+const loads = new Map();  // id словаря -> { lite, promise }: загрузка, которая идёт сейчас
+const ready = new Map();  // id словаря -> { lite, data }: в памяти только один вариант (сокращённый или полный)
+let toastTimer = 0;
+let draftTimer = 0;
+let currentQueued = false;
+
+// ===== Хранилище и форматирование =====
+
 const format = number => number.toLocaleString();
-const saved = key => { try { return localStorage.getItem(key); } catch { return null; } };
-const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 
-const loads = new Map();   // id словаря -> { lite, promise }: загрузка, которая идёт сейчас
-const ready = new Map();   // id словаря -> { lite, data }: в памяти только один вариант (сокращённый или полный)
-let bounds = readBounds();
-let corpus = readCorpus();
-let lite = readLite();
+function thousands(volumes) {
+    const value = volumes / 1000;
+    return value < 99.95 ? value.toFixed(1) : String(Math.round(value));
+}
 
-function parseBounds(text) {
-    const values = (text || "").split(",").map(Number);
+function formatPerMillion(value) {
+    if (value < 0.00005) return "<0.0001";
+    return String(Number(value.toFixed(4)));
+}
+
+// ===== Слова из текста =====
+
+function normalizeApostrophes(text) {
+    return text.replace(/[’‘]/g, "'");
+}
+
+// Приводит слово из текста к виду, в котором оно ищется в словаре: нижний регистр, без 's, n't и т. п.
+function cleanToken(token) {
+    return token.toLowerCase().replace(/n't$/, "").replace(/'(?:s|re|ll|ve|d|m)$/, "");
+}
+
+function parseWords(text) {
+    const tokens = normalizeApostrophes(text).match(WORD_RE) || [];
+    return [...new Set(tokens.map(cleanToken).filter(Boolean))];
+}
+
+// Слово под позицией курсора (позиция на краю слова тоже считается его) или под выделением, целиком лежащим внутри слова; иначе null.
+function wordAt(text, position, end = position) {
+    for (const match of normalizeApostrophes(text).matchAll(WORD_RE)) {
+        if (position >= match.index && end <= match.index + match[0].length) return cleanToken(match[0]) || null;
+    }
+    return null;
+}
+
+// ===== Состояние и настройки =====
+
+const findCorpus = id => CORPORA.find(c => c.id === id);
+
+// Действующие настройки: сохранённые, поверх них значения из адреса.
+const settings = () => ({ ...state, ...link });
+const currentCorpus = () => findCorpus(settings().corpus);
+
+function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+}
+
+// Границы уровней: список из четырёх чисел по возрастанию (значения приводятся к числам); иначе null.
+function parseBounds(list) {
+    if (!Array.isArray(list)) return null;
+    const values = list.map(Number);
     const valid = values.length === 4 && values.every((value, i) => Number.isInteger(value) && value > 0 && (i === 0 || value > values[i - 1]));
     return valid ? values : null;
 }
 
-function readBounds() {
-    return parseBounds(new URLSearchParams(location.search).get("b")) || parseBounds(saved(BOUNDS_KEY)) || [...DEFAULT_BOUNDS];
+function isSort(stack) {
+    return Array.isArray(stack) && stack.length === 2 &&
+        stack.every(item => item && Object.hasOwn(COLUMNS, item.key) && (item.dir === 1 || item.dir === -1)) && stack[0].key !== stack[1].key;
 }
 
-function readCorpus() {
-    const id = new URLSearchParams(location.search).get("c") || saved(CORPUS_KEY);
-    return CORPORA.find(c => c.id === id) || CORPORA[0];
+// Заполняет state из localStorage (неверные значения остаются по умолчанию) и link из адреса, затем сразу очищает адрес
+// (до загрузки аналитики): введённые слова остаются только в браузере. Возвращает текст для поля ввода.
+function restoreState() {
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+    stored = stored || {};
+    state.bounds = parseBounds(stored.bounds) || state.bounds;
+    if (findCorpus(stored.corpus)) state.corpus = stored.corpus;
+    if (typeof stored.lite === "boolean") state.lite = stored.lite;
+    if (isSort(stored.sort)) state.sort = stored.sort.map(({ key, dir }) => ({ key, dir }));
+    if (typeof stored.text === "string") state.text = stored.text;
+    if (Number(stored.height) > 0) state.height = Number(stored.height);
+
+    const params = new URLSearchParams(location.search);
+    const linkBounds = parseBounds((params.get("b") || "").split(","));
+    if (linkBounds) link.bounds = linkBounds;
+    if (findCorpus(params.get("c"))) link.corpus = params.get("c");
+    const words = params.get("words");
+    if (location.search || location.hash) history.replaceState(null, "", location.pathname);
+    return words ? words.split(",").join(", ") : state.text;
 }
 
-function readLite() {
-    return saved(LITE_KEY) !== "0";
-}
-
-function levelByRank(rank) {
-    const index = bounds.findIndex(limit => rank <= limit);
-    return index < 0 ? 1 : 5 - index;
-}
+// ===== Словарь: загрузка и поиск =====
 
 // Текст рейтинга: первая строка meta (JSON), далее "слово<tab>на млн<tab>тома", ранг равен номеру строки данных.
 // Возвращает { meta, words: { слово: [ранг, на млн, тома] } }.
@@ -233,12 +321,12 @@ async function fetchRanks(url) {
 
 // Возвращает { lite, data } для нужного варианта словаря. Если в памяти другой вариант, он выбрасывается.
 function loadCorpus(c) {
+    const variant = state.lite;
     const cached = ready.get(c.id);
-    if (cached && cached.lite === lite) return Promise.resolve(cached);
+    if (cached && cached.lite === variant) return Promise.resolve(cached);
     const pending = loads.get(c.id);
-    if (pending && pending.lite === lite) return pending.promise;
+    if (pending && pending.lite === variant) return pending.promise;
     ready.delete(c.id);
-    const variant = lite;
     const entry = { lite: variant };
     entry.promise = fetchRanks(variant ? c.lite : c.full)
         .then(data => {
@@ -256,33 +344,10 @@ function loadCorpus(c) {
     return entry.promise;
 }
 
-const WORD_RE = /\p{L}+(?:'\p{L}+)*/gu;
-const NOT_FOUND = "?";   // значок «слова нет в словаре» в сводке и в подсказке под полем
-
-// Приводит слово из текста к виду, в котором оно ищется в словаре: нижний регистр, без 's, n't и т. п.
-function cleanToken(token) {
-    return token.toLowerCase().replace(/n't$/, "").replace(/'(?:s|re|ll|ve|d|m)$/, "");
+function levelByRank(rank) {
+    const index = settings().bounds.findIndex(limit => rank <= limit);
+    return index < 0 ? 1 : 5 - index;
 }
-
-function normalizeApostrophes(text) {
-    return text.replace(/[’‘]/g, "'");
-}
-
-function parseWords(text) {
-    const tokens = normalizeApostrophes(text).match(WORD_RE) || [];
-    return [...new Set(tokens.map(cleanToken).filter(Boolean))];
-}
-
-// Слово под позицией курсора (позиция на краю слова тоже считается его) или под выделением, целиком лежащим внутри слова; иначе null.
-function wordAt(text, position, end = position) {
-    for (const match of normalizeApostrophes(text).matchAll(WORD_RE)) {
-        if (position >= match.index && end <= match.index + match[0].length) return cleanToken(match[0]) || null;
-    }
-    return null;
-}
-
-// id строки таблицы: префикс с минусом, чтобы слово не совпало с id других элементов страницы.
-const rowId = word => `w-${word}`;
 
 function lookup(data, word) {
     if (!Object.hasOwn(data.words, word)) return { word, rank: null, level: 0 };
@@ -290,15 +355,32 @@ function lookup(data, word) {
     return { word, rank, perMillion, volumes, level: levelByRank(rank) };
 }
 
-function thousands(volumes) {
-    const value = volumes / 1000;
-    return value < 99.95 ? value.toFixed(1) : String(Math.round(value));
+function showMeta(entry) {
+    const { meta: info } = entry.data;
+    meta.textContent = `Окно лет ${info.from}–${info.to}, слов ${format(info.words)}`;
 }
 
-function formatPerMillion(value) {
-    if (value < 0.00005) return "<0.0001";
-    return String(Number(value.toFixed(4)));
+// ===== Уведомления =====
+
+function hideToast() {
+    clearTimeout(toastTimer);
+    toast.hidden = true;
 }
+
+// Всплывающее уведомление; delay откладывает показ, duration (мс) скрывает само, 0 - до hideToast().
+function showToast(text, { delay = 0, duration = 0 } = {}) {
+    hideToast();
+    toastTimer = setTimeout(() => {
+        toast.textContent = text;
+        toast.hidden = false;
+        if (duration) toastTimer = setTimeout(hideToast, duration);
+    }, delay);
+}
+
+// ===== Таблица и сводка =====
+
+// id строки таблицы: префикс с минусом, чтобы слово не совпало с id других элементов страницы.
+const rowId = word => `w-${word}`;
 
 function addCell(row, text, className) {
     const cell = row.insertCell();
@@ -327,7 +409,6 @@ function render(rows) {
         level.textContent = row.level;
     }
     table.hidden = rows.length === 0;
-    const summary = $("summary");
     summary.replaceChildren();
     if (rows.length) {
         [5, 4, 3, 2, 1].forEach((level, i) => {
@@ -347,32 +428,12 @@ function render(rows) {
     }
 }
 
-let view = null;
-const COLUMNS = {
-    word: { dir: 1 },
-    rank: { dir: 1 },
-    perMillion: { dir: -1 },
-    volumes: { dir: -1 },
-    level: { dir: -1 },
-};
-const DEFAULT_SORT = [{ key: "level", dir: -1 }, { key: "word", dir: 1 }];
-
-function readSort() {
-    try {
-        const stack = JSON.parse(saved(SORT_KEY));
-        const valid = Array.isArray(stack) && stack.length === 2 && stack[0].key !== stack[1].key &&
-            stack.every(item => Object.hasOwn(COLUMNS, item.key) && (item.dir === 1 || item.dir === -1));
-        if (valid) return stack.map(({ key, dir }) => ({ key, dir }));
-    } catch {}
-    return DEFAULT_SORT.map(item => ({ ...item }));
-}
-
-let sortStack = readSort();
+// ===== Сортировка =====
 
 function compareRows(a, b) {
     if ((a.rank === null) !== (b.rank === null)) return a.rank === null ? 1 : -1;
     if (a.rank !== null) {
-        for (const { key, dir } of sortStack) {
+        for (const { key, dir } of state.sort) {
             const x = a[key], y = b[key];
             const result = typeof x === "string" ? (x < y ? -1 : x > y ? 1 : 0) : x - y;
             if (result !== 0) return result * dir;
@@ -381,23 +442,12 @@ function compareRows(a, b) {
     return a.word < b.word ? -1 : a.word > b.word ? 1 : 0;
 }
 
-function sortBy(key) {
-    const [first, second] = sortStack;
-    if (first.key === key) {
-        first.dir = -first.dir;
-    } else {
-        const dir = second.key === key ? second.dir : COLUMNS[key].dir;
-        sortStack = [{ key, dir }, first];
-    }
-    save(SORT_KEY, JSON.stringify(sortStack));
-    draw();
-}
-
 function updateHeaders() {
+    const [primary] = state.sort;
     for (const th of document.querySelectorAll("th[data-key]")) {
-        const active = sortStack[0].key === th.dataset.key;
-        th.querySelector(".arrow").textContent = active ? (sortStack[0].dir === 1 ? "▲" : "▼") : "";
-        if (active) th.setAttribute("aria-sort", sortStack[0].dir === 1 ? "ascending" : "descending");
+        const active = primary.key === th.dataset.key;
+        th.querySelector(".arrow").textContent = active ? (primary.dir === 1 ? "▲" : "▼") : "";
+        if (active) th.setAttribute("aria-sort", primary.dir === 1 ? "ascending" : "descending");
         else th.removeAttribute("aria-sort");
     }
 }
@@ -407,62 +457,44 @@ function draw() {
     if (view) render([...view.rows].sort(compareRows));
 }
 
-function showMeta(entry) {
-    const { meta } = entry.data;
-    $("meta").textContent = `Окно лет ${meta.from}–${meta.to}, слов ${format(meta.words)}`;
-}
-
-// Строка запроса: c, b и words. Слова берутся по порядку, пока путь с запросом не длиннее MAX_URL_LENGTH.
-// Возвращает { search, used }: запрос (с "?") и сколько слов в него вошло.
-function buildSearch(words) {
-    const params = new URLSearchParams({ c: corpus.id });
-    if (bounds.join() !== DEFAULT_BOUNDS.join()) params.set("b", bounds.join(","));
-    const head = `?${params.toString().replaceAll("%2C", ",")}`;
-    const encoded = words.map(word => encodeURIComponent(word).replaceAll("'", "%27"));
-    let length = location.pathname.length + head.length + "&words=".length;
-    let used = 0;
-    while (used < encoded.length && length + encoded[used].length + (used ? 1 : 0) <= MAX_URL_LENGTH) {
-        length += encoded[used].length + (used ? 1 : 0);
-        used++;
+function sortBy(key) {
+    const [first, second] = state.sort;
+    if (first.key === key) {
+        first.dir = -first.dir;
+    } else {
+        const dir = second.key === key ? second.dir : COLUMNS[key].dir;
+        state.sort = [{ key, dir }, first];
     }
-    return { search: used ? `${head}&words=${encoded.slice(0, used).join(",")}` : head, used };
+    save();
+    draw();
 }
 
-let toastTimer = 0;
-
-// Всплывающее уведомление; delay откладывает показ, duration (мс) скрывает само, 0 - до hideToast().
-function showToast(text, { delay = 0, duration = 0 } = {}) {
-    hideToast();
-    toastTimer = setTimeout(() => {
-        toast.textContent = text;
-        toast.hidden = false;
-        if (duration) toastTimer = setTimeout(hideToast, duration);
-    }, delay);
+function onHeaderKey(event) {
+    if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        sortBy(event.currentTarget.dataset.key);
+    }
 }
 
-function hideToast() {
-    clearTimeout(toastTimer);
-    toast.hidden = true;
-}
-
-toast.onclick = hideToast;
+// ===== Проверка слов =====
 
 async function analyze() {
-    const current = corpus;
-    const variant = lite;
+    const target = currentCorpus();
+    const variant = state.lite;
+    const unchanged = () => currentCorpus() === target && state.lite === variant;
     const words = parseWords(input.value);
-    let entry = ready.get(current.id);
+    let entry = ready.get(target.id);
     if (entry && entry.lite === variant) {
         hideToast();
     } else {
-        showToast(`Загрузка словаря «${current.label}»…`, { delay: 300 });
+        showToast(`Загрузка словаря «${target.label}»…`, { delay: 300 });
         try {
-            entry = await loadCorpus(current);
+            entry = await loadCorpus(target);
         } catch (error) {
-            if (corpus === current && lite === variant) showToast(`Не удалось загрузить словарь: ${error.message}`, { duration: 6000 });
+            if (unchanged()) showToast(`Не удалось загрузить словарь: ${error.message}`, { duration: 6000 });
             return;
         }
-        if (corpus !== current || lite !== variant) return;
+        if (!unchanged()) return;
         hideToast();
     }
     showMeta(entry);
@@ -470,10 +502,115 @@ async function analyze() {
     draw();
 }
 
+function onInputKey(event) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) analyze();
+}
+
+// Ctrl/Cmd+клик по слову: прокрутка к его строке в таблице со вспышкой; адрес страницы не меняется.
+async function onInputClick(event) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    const word = wordAt(input.value, input.selectionStart);
+    if (!word) return;
+    if (!$(rowId(word))) await analyze();
+    const row = $(rowId(word));
+    if (!row) return;
+    row.classList.remove("picked");
+    void row.offsetWidth;   // перезапуск анимации, если строку выбирают повторно
+    row.classList.add("picked");
+    row.scrollIntoView({ block: "start" });
+}
+
+// ===== Текущее слово под полем ввода =====
+
+// Пока поле ввода активно, под ним в подсказке показывается слово под курсором (или выделенное целиком слово) и его уровень.
+function updateCurrentWord() {
+    const entry = ready.get(settings().corpus);
+    const word = document.activeElement === input && entry && entry.lite === state.lite
+        ? wordAt(input.value, input.selectionStart, input.selectionEnd) : null;
+    currentWord.hidden = !word;
+    if (!word) return;
+    const row = lookup(entry.data, word);
+    const parts = [word, " ("];
+    if (row.rank === null) {
+        const mark = document.createElement("span");
+        mark.textContent = NOT_FOUND;
+        parts.push(mark);
+    } else {
+        const level = document.createElement("span");
+        level.style.color = `var(--l${row.level})`;
+        level.textContent = `${row.level}★`;
+        parts.push(level, `, #${row.rank}`);
+    }
+    currentText.replaceChildren(...parts, ")");
+}
+
+function scheduleCurrentWord() {
+    if (currentQueued) return;
+    currentQueued = true;
+    requestAnimationFrame(() => { currentQueued = false; updateCurrentWord(); });
+}
+
+// ===== Черновик и высота поля ввода =====
+
+// Текст из поля хранится в localStorage, чтобы не пропасть при обновлении страницы. Сохраняется только после ввода
+// пользователя (не после открытия по ссылке), с задержкой DRAFT_DELAY; при закрытии или скрытии страницы сохраняется сразу.
+function saveDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = 0;
+    state.text = input.value;
+    save();
+}
+
+function flushDraft() {
+    if (draftTimer) saveDraft();
+}
+
+function onInput() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, DRAFT_DELAY);
+}
+
+function onVisibilityChange() {
+    if (document.visibilityState === "hidden") flushDraft();
+}
+
+// Высота поля (его можно растягивать мышью) тоже запоминается. Высота в style появляется только после растягивания
+// или восстановления, поэтому на устройствах без растягивания ничего не сохраняется.
+function trackHeight() {
+    if (state.height > 0) input.style.height = `${Math.min(state.height, window.innerHeight)}px`;
+    let timer = 0;
+    new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (!input.style.height) return;
+            state.height = Math.round(parseFloat(input.style.height));
+            save();
+        }, 500);
+    }).observe(input);
+}
+
+// ===== Меню, корпус, настройки =====
+
+function setMenu(open) {
+    menu.hidden = !open;
+    menuButton.setAttribute("aria-expanded", String(open));
+}
+
 function setCorpus(id) {
-    corpus = CORPORA.find(c => c.id === id);
-    save(CORPUS_KEY, id);
+    state.corpus = id;
+    delete link.corpus;
+    save();
     analyze();
+}
+
+function buildCorpusPicker() {
+    for (const c of CORPORA) {
+        const label = document.createElement("label");
+        const radio = Object.assign(document.createElement("input"), { type: "radio", name: "corpus", value: c.id, checked: c === currentCorpus() });
+        radio.onchange = () => setCorpus(c.id);
+        label.append(radio, Object.assign(document.createElement("span"), { textContent: c.label }));
+        $("corpusGroup").append(label);
+    }
 }
 
 function updateLiteHint() {
@@ -489,105 +626,46 @@ function fillDialog(values, liteValue) {
     dialogError.textContent = "";
 }
 
-liteCheckbox.onchange = updateLiteHint;
-
-for (const c of CORPORA) {
-    const label = document.createElement("label");
-    const radio = Object.assign(document.createElement("input"), { type: "radio", name: "corpus", value: c.id, checked: c === corpus });
-    radio.onchange = () => setCorpus(c.id);
-    label.append(radio, Object.assign(document.createElement("span"), { textContent: c.label }));
-    $("corpusGroup").append(label);
+function openSettings() {
+    setMenu(false);
+    fillDialog(settings().bounds, state.lite);
+    dialog.showModal();
 }
 
-$("go").onclick = analyze;
-for (const th of document.querySelectorAll("th[data-key]")) {
-    th.onclick = () => sortBy(th.dataset.key);
-    th.onkeydown = event => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); sortBy(th.dataset.key); }
-    };
-}
-updateHeaders();
-input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) analyze();
-});
-// Черновик: текст из поля хранится в localStorage, чтобы не пропасть при обновлении страницы. Сохраняется только после ввода
-// пользователя (не после открытия по ссылке), с задержкой DRAFT_DELAY; при закрытии или скрытии страницы сохраняется сразу.
-let draftTimer = 0;
-
-function saveDraft() {
-    clearTimeout(draftTimer);
-    draftTimer = 0;
-    save(TEXT_KEY, input.value);
-}
-
-function flushDraft() {
-    if (draftTimer) saveDraft();
-}
-
-input.addEventListener("input", () => {
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(saveDraft, DRAFT_DELAY);
-});
-addEventListener("pagehide", flushDraft);
-document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushDraft();
-});
-
-// Высота поля (его можно растягивать мышью) тоже запоминается. Высота в style появляется только после растягивания
-// или восстановления, поэтому на устройствах без растягивания ничего не сохраняется.
-const savedHeight = Number(saved(HEIGHT_KEY));
-if (savedHeight > 0) input.style.height = `${Math.min(savedHeight, window.innerHeight)}px`;
-let heightTimer = 0;
-new ResizeObserver(() => {
-    clearTimeout(heightTimer);
-    heightTimer = setTimeout(() => {
-        if (input.style.height) save(HEIGHT_KEY, String(Math.round(parseFloat(input.style.height))));
-    }, 500);
-}).observe(input);
-// Текущее слово: пока поле ввода активно, под ним в подсказке показывается слово под курсором (или выделенное целиком слово) и его уровень.
-function updateCurrentWord() {
-    const entry = ready.get(corpus.id);
-    const word = document.activeElement === input && entry && entry.lite === lite
-        ? wordAt(input.value, input.selectionStart, input.selectionEnd) : null;
-    $("curWord").hidden = !word;
-    if (!word) return;
-    const row = lookup(entry.data, word);
-    const parts = [word, " ("];
-    if (row.rank === null) {
-        const mark = document.createElement("span");
-        mark.textContent = NOT_FOUND;
-        parts.push(mark);
-    } else {
-        const level = document.createElement("span");
-        level.style.color = `var(--l${row.level})`;
-        level.textContent = `${row.level}★`;
-        parts.push(level, `, #${row.rank}`);
+function saveSettings() {
+    const values = parseBounds(boundInputs.map(field => field.value));
+    if (!values) {
+        dialogError.textContent = "Нужны четыре целых числа по возрастанию.";
+        return;
     }
-    $("curText").replaceChildren(...parts, ")");
+    state.bounds = values;
+    state.lite = liteCheckbox.checked;
+    delete link.bounds;
+    save();
+    dialog.close();
+    analyze();
 }
-let currentQueued = false;
-function scheduleCurrentWord() {
-    if (currentQueued) return;
-    currentQueued = true;
-    requestAnimationFrame(() => { currentQueued = false; updateCurrentWord(); });
-}
-for (const type of ["input", "click", "keyup", "select", "focus", "blur", "touchend"]) input.addEventListener(type, scheduleCurrentWord);
-document.addEventListener("selectionchange", scheduleCurrentWord);
 
-// Ctrl/Cmd+клик по слову: прокрутка к его строке в таблице со вспышкой; адрес страницы не меняется.
-input.addEventListener("click", async event => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    const word = wordAt(input.value, input.selectionStart);
-    if (!word) return;
-    if (!$(rowId(word))) await analyze();
-    const row = $(rowId(word));
-    if (!row) return;
-    row.classList.remove("picked");
-    void row.offsetWidth;   // перезапуск анимации, если строку выбирают повторно
-    row.classList.add("picked");
-    row.scrollIntoView({ block: "start" });
-});
-copyButton.onclick = async () => {
+// ===== Копирование ссылки и слов =====
+
+// Строка запроса: c, b и words. Слова берутся по порядку, пока путь с запросом не длиннее MAX_URL_LENGTH.
+// Возвращает { search, used }: запрос (с "?") и сколько слов в него вошло.
+function buildSearch(words) {
+    const { corpus, bounds } = settings();
+    const params = new URLSearchParams({ c: corpus });
+    if (bounds.join() !== DEFAULT_BOUNDS.join()) params.set("b", bounds.join(","));
+    const head = `?${params.toString().replaceAll("%2C", ",")}`;
+    const encoded = words.map(word => encodeURIComponent(word).replaceAll("'", "%27"));
+    let length = location.pathname.length + head.length + "&words=".length;
+    let used = 0;
+    while (used < encoded.length && length + encoded[used].length + (used ? 1 : 0) <= MAX_URL_LENGTH) {
+        length += encoded[used].length + (used ? 1 : 0);
+        used++;
+    }
+    return { search: used ? `${head}&words=${encoded.slice(0, used).join(",")}` : head, used };
+}
+
+async function copyLink() {
     await analyze();
     const words = parseWords(input.value);
     const { search, used } = buildSearch(words);
@@ -600,21 +678,10 @@ copyButton.onclick = async () => {
     } catch {
         showToast("Не удалось скопировать, возьмите ссылку из адресной строки", { duration: 6000 });
     }
-};
-const menu = $("menu");
-const menuButton = $("menuBtn");
-
-function setMenu(open) {
-    menu.hidden = !open;
-    menuButton.setAttribute("aria-expanded", String(open));
 }
 
-menuButton.onclick = event => { event.stopPropagation(); setMenu(menu.hidden); };
-document.addEventListener("click", event => { if (!menu.contains(event.target)) setMenu(false); });
-document.addEventListener("keydown", event => { if (event.key === "Escape") setMenu(false); });
-$("menuSettings").onclick = () => { setMenu(false); fillDialog(bounds, lite); dialog.showModal(); };
 // Слова из поля через запятую: сначала найденные по возрастанию ранга (частые, затем редкие), в конце не найденные в порядке ввода.
-$("menuCopyWords").onclick = async () => {
+async function copyWords() {
     setMenu(false);
     await analyze();
     if (!view) return;
@@ -628,36 +695,59 @@ $("menuCopyWords").onclick = async () => {
     } catch {
         showToast("Не удалось скопировать слова", { duration: 6000 });
     }
-};
-$("dlgCancel").onclick = () => dialog.close();
-$("dlgReset").onclick = () => fillDialog(DEFAULT_BOUNDS, true);
-$("dlgSave").onclick = () => {
-    const values = parseBounds(boundInputs.map(field => field.value).join(","));
-    if (!values) {
-        dialogError.textContent = "Нужны четыре целых числа по возрастанию.";
-        return;
-    }
-    bounds = values;
-    lite = liteCheckbox.checked;
-    save(BOUNDS_KEY, values.join(","));
-    save(LITE_KEY, lite ? "1" : "0");
-    dialog.close();
-    analyze();
-};
+}
 
-// Слова из адреса открываются всегда; если их там нет, берётся текст, сохранённый в localStorage.
-// Параметры читаются один раз, после чего адрес сразу очищается (до загрузки аналитики): введённые слова остаются только в браузере.
-const initial = new URLSearchParams(location.search).get("words");
-const startText = initial ? initial.split(",").join(", ") : saved(TEXT_KEY);
-if (location.search || location.hash) history.replaceState(null, "", location.pathname);
-if (startText) input.value = startText;
-loadCorpus(corpus)
-    .then(async entry => {
-        showMeta(entry);
-        scheduleCurrentWord();
-        if (startText) await analyze();
-    })
-    .catch(error => { $("meta").textContent = `Не удалось загрузить список слов: ${error.message}`; });
+// ===== Запуск страницы =====
+
+function bindEvents() {
+    toast.onclick = hideToast;
+    $("go").onclick = analyze;
+    copyButton.onclick = copyLink;
+    for (const th of document.querySelectorAll("th[data-key]")) {
+        th.onclick = () => sortBy(th.dataset.key);
+        th.onkeydown = onHeaderKey;
+    }
+
+    input.addEventListener("keydown", onInputKey);
+    input.addEventListener("click", onInputClick);
+    input.addEventListener("input", onInput);
+    for (const type of ["input", "click", "keyup", "select", "focus", "blur", "touchend"]) input.addEventListener(type, scheduleCurrentWord);
+    document.addEventListener("selectionchange", scheduleCurrentWord);
+    addEventListener("pagehide", flushDraft);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    menuButton.onclick = event => { event.stopPropagation(); setMenu(menu.hidden); };
+    document.addEventListener("click", event => { if (!menu.contains(event.target)) setMenu(false); });
+    document.addEventListener("keydown", event => { if (event.key === "Escape") setMenu(false); });
+    $("menuSettings").onclick = openSettings;
+    $("menuCopyWords").onclick = copyWords;
+
+    for (const field of boundInputs) {
+        field.oninput = () => { field.value = field.value.replace(/\D/g, ""); };   // только цифры, длину ограничивает maxlength
+    }
+    liteCheckbox.onchange = updateLiteHint;
+    $("dlgCancel").onclick = () => dialog.close();
+    $("dlgReset").onclick = () => fillDialog(DEFAULT_BOUNDS, true);
+    $("dlgSave").onclick = saveSettings;
+}
+
+function init() {
+    const startText = restoreState();
+    buildCorpusPicker();
+    trackHeight();
+    bindEvents();
+    updateHeaders();
+    if (startText) input.value = startText;
+    loadCorpus(currentCorpus())
+        .then(async entry => {
+            showMeta(entry);
+            scheduleCurrentWord();
+            if (startText) await analyze();
+        })
+        .catch(error => { meta.textContent = `Не удалось загрузить список слов: ${error.message}`; });
+}
+
+init();
 </script>
 <div id="cookie-banner" data-ga-key="G-VCTDGHCKB3" role="region" aria-label="Настройки cookie">
   <span>
