@@ -72,10 +72,16 @@ function readCountriesFile() {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 }
 
-// Один прогон: страна, значения по умолчанию плюс переопределения
+// Один прогон при постоянных параметрах: страна, значения по умолчанию без траекторий плюс переопределения (траектории включаются в over)
+const CONSTANT = { tfr_on: false, e0m_on: false, e0f_on: false, mac_on: false };
 function simulate(api, iso, over = {}, overrides) {
   api.setCountry(iso);
-  return api.runModel(Object.assign({}, api.DEFAULTS, over), overrides);
+  return api.runModel(Object.assign({}, api.DEFAULTS, CONSTANT, over), overrides);
+}
+// Один прогон со значениями по умолчанию страницы (траектории включены) плюс переопределения
+function simulateDefaults(api, iso, over = {}) {
+  api.setCountry(iso);
+  return api.runModel(Object.assign({}, api.DEFAULTS, over));
 }
 // Выполняет fn с временно подменёнными options (после выхода значения возвращаются)
 function withOptions(api, over, fn) {
@@ -180,8 +186,8 @@ function testFertility(api, t) {
   for (const k of ["mac_2100", "mac_c", "sd"]) delete api.COUNTRIES.NOEXTRA[k];
   api.setCountry("NOEXTRA");
   const d = api.DEFAULTS;
-  t.check("страна без mac_2100, mac_c, sd: траектория MAC выключена, конец = MAC, c = 0, SD = DEFAULT_SD",
-    d.mac_on === false && d.mac_end === d.mac && d.mac_c === 0 && d.sd === api.DEFAULT_SD);
+  t.check("страна без mac_2100, mac_c, sd: конец траектории MAC = MAC, c = 0 (MAC постоянна), SD = DEFAULT_SD",
+    d.mac_end === d.mac && d.mac_c === 0 && d.sd === api.DEFAULT_SD);
   delete api.COUNTRIES.NOEXTRA;
 
   // options действуют только на один расчёт; видно при e0 ≠ по умолчанию (иначе k = 1 и k_full_age ни на что не влияет)
@@ -285,6 +291,10 @@ function testTrajectories(api, t) {
       up.every((v, i) => v > lin[i] && v <= v1 && (i === 0 || v > up[i - 1])) && down.every((v, i) => v < lin[i] && v >= v0 && (i === 0 || v > down[i - 1])));
     t.check(`${key}: флажок выключен — значение постоянно`, at(1.5, false).every(v => v === v0));
   }
+  api.setCountry("CHN");
+  t.check("умолчания: все четыре траектории включены, расчёт по умолчанию = расчёт со всеми траекториями",
+    ["tfr_on", "e0m_on", "e0f_on", "mac_on"].every(k => api.DEFAULTS[k] === true)
+    && popAt(simulateDefaults(api, "CHN"), 2100) === popAt(simulate(api, "CHN", { ...ALL_TRAJ, mac_on: true }), 2100));
 }
 
 // Китай: траектории TFR, e0, MAC из данных ООН и наше собственное расхождение с ООН (миграция, формулы траекторий): допуски грубые
@@ -329,19 +339,20 @@ function loadPlaywright() {
   } catch (e) { return null; }
 }
 
-// Открывает страницу в чистом контексте. json: текст файла стран или null (файла нет: ответ 404)
-async function openPage(browser, html, json, viewport = { width: 1100, height: 800 }) {
+// Открывает страницу в чистом контексте. json: текст файла стран или null (файла нет: ответ 404).
+// base: подкаталог, из которого «сервер» отдаёт проект (как в среде разработки: localhost:63342/проект/...)
+async function openPage(browser, html, json, viewport = { width: 1100, height: 800 }, base = "") {
   const context = await browser.newContext({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
   await context.route(SITE + "/**", route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === "/" + HTML_FILE) return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
-    if (pathname === JSON_PATH && json !== null) return route.fulfill({ status: 200, contentType: "application/json", body: json });
+    if (pathname === base + "/" + HTML_FILE) return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
+    if (pathname === base + JSON_PATH && json !== null) return route.fulfill({ status: 200, contentType: "application/json", body: json });
     return route.fulfill({ status: 404, body: "not found" });
   });
   const page = await context.newPage(), errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error" && !m.text().includes("Failed to load resource")) errors.push(m.text()); });
-  await page.goto(SITE + "/" + HTML_FILE);
+  await page.goto(SITE + base + "/" + HTML_FILE);
   await page.waitForSelector("#cards .card");
   return { context, page, errors };
 }
@@ -363,6 +374,10 @@ async function testLoading(browser, html, fileText, api, t) {
   await s.context.close();
 
   if (fileText === null) { t.skip("файла " + JSON_FILE + " нет, проверки с файлом пропущены"); return; }
+  // страница в подкаталоге: путь к json считается от каталога страницы, а не от корня сайта
+  s = await openPage(browser, html, fileText, undefined, "/project");
+  t.check("страница в подкаталоге: страны из json загружены", (await optionTexts(s.page)).length === Object.keys(JSON.parse(fileText).countries).length);
+  await s.context.close();
   const file = JSON.parse(fileText), isos = Object.keys(file.countries), broken = { name: "Broken", tfr_2025: 1 };
   const withBroken = JSON.stringify({ countries: { ...file.countries, XXX: broken } });
 
@@ -390,8 +405,11 @@ async function testInteraction(browser, html, fileText, api, t) {
   const s = await openPage(browser, html, fileText), page = s.page;
   await page.evaluate(() => { document.querySelector("details").open = true; });   // «Дополнительные параметры» закрыты
   await page.selectOption("#country", "CHN");
-  const mdl = simulate(api, "CHN", {});
-  t.check("начальные карточки Китая = модель", near(await cardMln(page, 1), popAt(mdl, 2100) / 1e6, 0.01));
+  const mdl = simulateDefaults(api, "CHN");
+  t.check("начальные карточки Китая = модель с умолчаниями", near(await cardMln(page, 1), popAt(mdl, 2100) / 1e6, 0.01));
+  t.check("по умолчанию все четыре флажка траекторий включены",
+    (await Promise.all(["tfr", "e0m", "e0f", "mac"].map(k => page.isChecked("#" + k + "_on")))).every(Boolean));
+  for (const key of ["tfr", "e0m", "e0f", "mac"]) await page.uncheck("#" + key + "_on");   // дальше проверки при постоянных параметрах
 
   await page.fill("#tfr", "1.3");
   t.check("TFR 1,3 пересчитывает карточку", near(await cardMln(page, 1), popAt(simulate(api, "CHN", { tfr: 1.3 }), 2100) / 1e6, 0.01));
@@ -430,6 +448,11 @@ async function testInteraction(browser, html, fileText, api, t) {
   // хранение настроек: после перезагрузки поля остаются, у другой страны свои значения
   await page.reload(); await page.waitForSelector("#cards .card");
   t.check("настройки сохранены после перезагрузки", (await page.inputValue("#tfr")) === "1.3" && (await page.inputValue("#mprofile")) === "none");
+  const stored = () => page.evaluate(() => ({ keys: Object.keys(localStorage), value: JSON.parse(localStorage.getItem("popModel") || "null") }));
+  const st = await stored();
+  t.check("хранилище: один ключ popModel; в нём страна, единицы и отличия Китая от умолчаний (TFR, профиль, выключенные флажки)",
+    st.keys.length === 1 && st.keys[0] === "popModel" && st.value.country === "CHN" && st.value.mln === true
+    && st.value.params.CHN.tfr === 1.3 && st.value.params.CHN.mprofile === "none" && st.value.params.CHN.tfr_on === false && st.value.params.CHN.srb === undefined, JSON.stringify(st));
   const others = (await page.$$eval("#country option", o => o.map(x => x.value))).filter(x => x !== "CHN");
   if (others.length) {
     const other = others[0];
@@ -441,10 +464,16 @@ async function testInteraction(browser, html, fileText, api, t) {
     t.check(other + ": затухания c из файла", near(parseFloat(await page.inputValue("#tfr_c")), c.tfr_c ?? 0, 1e-9)
       && near(parseFloat(await page.inputValue("#e0m_c")), c.e0m_c ?? 0, 1e-9) && near(parseFloat(await page.inputValue("#e0f_c")), c.e0f_c ?? 0, 1e-9));
     t.check(other + ": заголовок со страной", (await page.locator("#title").textContent()).includes(c.name));
+    await page.reload(); await page.waitForSelector("#cards .card");
+    t.check(other + ": выбранная страна запоминается после перезагрузки", (await page.inputValue("#country")) === other);
     await page.selectOption("#country", "CHN");
     t.check("Китай: прежние настройки вернулись", (await page.inputValue("#tfr")) === "1.3");
   }
+  const st2 = await stored();
+  t.check("хранилище: у другой страны без изменений своей записи нет, запись Китая цела, выбранная страна запомнена",
+    others.length === 0 || (st2.value.params.CHN.tfr === 1.3 && st2.value.params[others[0]] === undefined && st2.value.country === "CHN"), JSON.stringify(st2));
   await page.click("#reset");
+  t.check("хранилище: после «Сбросить» записи страны нет, ключ остался один", await page.evaluate(() => Object.keys(localStorage).length === 1 && JSON.parse(localStorage.popModel).params.CHN === undefined));
   t.check("«Сбросить» возвращает умолчания", near(parseFloat(await page.inputValue("#tfr")), api.COUNTRIES.CHN.tfr_2025, 0.001) && (await page.inputValue("#mprofile")) === "typical_2015");
 
   // копирование JSON
@@ -454,7 +483,7 @@ async function testInteraction(browser, html, fileText, api, t) {
   t.check("JSON: страна и параметры", copied.country.iso3 === "CHN" && copied.params.tfr === 1.2);
   const docVersion = fs.readFileSync(path.join(PROJECT_DIR, "population_model.md"), "utf8").match(/Версия (\d+\.\d+)/)?.[1];
   t.check("JSON: версия модели совпадает с документацией", copied.model === "Population model v" + docVersion);
-  t.check("JSON: итог модели в выгрузке совпадает с расчётом", near(copied.periods[14].population_end.total, popAt(simulate(api, "CHN", { tfr: 1.2 }), 2100), 1));
+  t.check("JSON: итог модели в выгрузке совпадает с расчётом", near(copied.periods[14].population_end.total, popAt(simulateDefaults(api, "CHN", { tfr: 1.2 }), 2100), 1));
   t.check("кнопка копирования показывает отметку", (await page.locator("#copy").getAttribute("class")).includes("done"));
   t.check("страница без ошибок в консоли", s.errors.length === 0, s.errors.join("; "));
   await s.context.close();

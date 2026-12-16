@@ -197,11 +197,11 @@
 <script>
 /* ===== ДАННЫЕ ===== */
 const DATA = { base_year: 2025, step: 5 };
-const MODEL_VERSION = "0.17";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
+const MODEL_VERSION = "0.18";   // версия модели: попадает в экспорт JSON, совпадает с версией документации
 const SOURCE = "Данные: UN World Population Prospects 2024, medium variant (Data Portal ООН), лицензия CC BY 3.0 IGO.";
 
 // Страны в том же виде, в каком их собирает tools/build_data.js в countries_data.json.
-// Китай — запасной вариант: используется, если в /json/countries_data.json его нет (или файл не загрузился).
+// Китай — запасной вариант: используется, если в json/countries_data.json его нет (или файл не загрузился).
 // Население — человек, 2025 ... 2100 подряд. Значения — выгрузка Data Portal, как у остальных стран; затухания c, mac_2100 и sd посчитаны tools/build_data.js по годовым рядам WPP.
 const COUNTRIES = {
   CHN: {
@@ -398,10 +398,10 @@ function setCountry(iso) {
   for (const k of Object.keys(DEFAULTS)) delete DEFAULTS[k];
   Object.assign(DEFAULTS, {
     tfr: c.tfr_2025, mac: c.mac, srb: c.srb ?? 105, nmr: c.nmr, mprofile: c.migration_profile ?? DEFAULT_MIGRATION_PROFILE, e0m, e0f,
-    tfr_on: false, tfr_end: c.tfr_2100 ?? c.tfr_2025, tfr_c: c.tfr_c ?? 0,
-    e0m_on: false, e0m_end: c.e0m_2100 ?? e0m, e0m_c: c.e0m_c ?? 0,
-    e0f_on: false, e0f_end: c.e0f_2100 ?? e0f, e0f_c: c.e0f_c ?? 0,
-    mac_on: false, mac_end: c.mac_2100 ?? c.mac, mac_c: c.mac_c ?? 0,
+    tfr_on: true, tfr_end: c.tfr_2100 ?? c.tfr_2025, tfr_c: c.tfr_c ?? 0,
+    e0m_on: true, e0m_end: c.e0m_2100 ?? e0m, e0m_c: c.e0m_c ?? 0,
+    e0f_on: true, e0f_end: c.e0f_2100 ?? e0f, e0f_c: c.e0f_c ?? 0,
+    mac_on: true, mac_end: c.mac_2100 ?? c.mac, mac_c: c.mac_c ?? 0,
     sd: c.sd ?? DEFAULT_SD
   });
 }
@@ -515,9 +515,8 @@ function runModel(p, overrides) {
 
 /* ===== ИНТЕРФЕЙС ===== */
 if (typeof document !== "undefined") {
-  const JSON_URL = "/json/countries_data.json";
-  const COUNTRY_KEY = "popModel.country";
-  const storageKey = () => "popModel.v2." + ISO;   // настройки хранятся отдельно для каждой страны
+  const JSON_URL = "json/countries_data.json";   // от каталога страницы
+  const STORAGE_KEY = "popModel";   // одно значение: { country, mln, params: { ISO: отличия от умолчаний } }
   const TOAST_MS = 3000;
   const FIELDS = ["tfr", "e0m", "e0f", "mac", "srb", "nmr",
                   "tfr_end", "tfr_c", "e0m_end", "e0m_c", "e0f_end", "e0f_c", "mac_end", "mac_c"];
@@ -582,20 +581,27 @@ if (typeof document !== "undefined") {
     for (const k of TRAJ) byId("tr_" + k).classList.toggle("off", !ui.fields[k + "_on"].checked);
   }
 
-  function loadState() {
+  // Хранилище читается заново при каждом обращении, чтобы вкладки не затирали чужие записи. Читаемые поля проверяются по типу,
+  // поэтому номер версии формата не нужен
+  const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+  function loadStorage() {
     try {
-      const s = JSON.parse(localStorage.getItem(storageKey()) || "{}");
-      return s && typeof s === "object" ? s : {};
+      const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      return isObject(s) ? s : {};
     } catch (e) { return {}; }
+  }
+  function saveStorage(change) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign(loadStorage(), change)));
+    } catch (e) { /* storage недоступен — работаем без сохранения */ }
   }
   // Сохраняем только то, что отличается от значений по умолчанию:
   // так новые значения по умолчанию в будущих версиях применятся к нетронутым полям.
   function saveState() {
-    try {
-      const p = readParams(), overrides = {};
-      for (const k of FIELDS.concat(CHECKS, SELECTS)) if (p[k] !== DEFAULTS[k]) overrides[k] = p[k];
-      localStorage.setItem(storageKey(), JSON.stringify({ params: overrides, mln: ui.mln.checked }));
-    } catch (e) { /* storage недоступен — работаем без сохранения */ }
+    const p = readParams(), overrides = {}, stored = loadStorage().params, params = isObject(stored) ? { ...stored } : {};
+    for (const k of FIELDS.concat(CHECKS, SELECTS)) if (p[k] !== DEFAULTS[k]) overrides[k] = p[k];
+    if (Object.keys(overrides).length) params[ISO] = overrides; else delete params[ISO];
+    saveStorage({ params, mln: ui.mln.checked });
   }
 
   /* --- вывод --- */
@@ -723,19 +729,17 @@ if (typeof document !== "undefined") {
     setCountry(iso);
     ui.country.value = iso;
     ui.title.textContent = "Модель населения: " + COUNTRY.name + ", 2025–2100";
-    const saved = loadState();
+    const stored = loadStorage(), saved = isObject(stored.params) && isObject(stored.params[iso]) ? stored.params[iso] : {};
     const start = Object.assign({}, DEFAULTS);
-    if (saved.params) {
-      for (const k of FIELDS) if (Number.isFinite(saved.params[k])) start[k] = saved.params[k];
-      for (const k of CHECKS) if (typeof saved.params[k] === "boolean") start[k] = saved.params[k];
-      for (const k of SELECTS) if (Object.hasOwn(MIGRATION_PROFILES, saved.params[k])) start[k] = saved.params[k];
-    }
+    for (const k of FIELDS) if (Number.isFinite(saved[k])) start[k] = saved[k];
+    for (const k of CHECKS) if (typeof saved[k] === "boolean") start[k] = saved[k];
+    for (const k of SELECTS) if (Object.hasOwn(MIGRATION_PROFILES, saved[k])) start[k] = saved[k];
     writeParams(start);
-    if (first) ui.mln.checked = saved.mln !== false;
+    if (first) ui.mln.checked = stored.mln !== false;
     update();
   }
 
-  // Добавляет страны из /json/countries_data.json. Китай из файла заменяет встроенного; если Китая в файле нет, остаётся встроенный
+  // Добавляет страны из json/countries_data.json. Китай из файла заменяет встроенного; если Китая в файле нет, остаётся встроенный
   async function loadCountries() {
     try {
       const resp = await fetch(JSON_URL, { cache: "no-cache" });
@@ -762,15 +766,14 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", e => { if (e.key === "Escape") setHelp(false); });
   ui.reset.addEventListener("click", () => { writeParams(DEFAULTS); update(); saveState(); showToast("Параметры сброшены"); });
   ui.country.addEventListener("change", () => {
-    try { localStorage.setItem(COUNTRY_KEY, ui.country.value); } catch (e) { /* без сохранения */ }
+    saveStorage({ country: ui.country.value });
     showCountry(ui.country.value, false);
   });
   // Сначала загружаем страны, потом один раз рисуем страницу
   loadCountries().then(() => {
-    let want = "CHN";
-    try { want = localStorage.getItem(COUNTRY_KEY) || want; } catch (e) { /* без сохранения */ }
+    const want = loadStorage().country;
     fillCountries();
-    showCountry(COUNTRIES[want] ? want : "CHN", true);
+    showCountry(Object.hasOwn(COUNTRIES, want) ? want : "CHN", true);
   });
 }
 </script>
