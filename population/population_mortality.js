@@ -1,4 +1,4 @@
-// population_mortality.js — разбор данных WPP 2024 (Median) для исследования весов w(a).
+// population_mortality.js — исследование возрастной структуры смертности при росте e0 (WPP 2024, Median). Содержит все процедуры, нужные, чтобы повторить исследование с начала.
 // Режимы: CLI `node population_mortality.js <данные.csv|.gz> <команда> ...` (TSV в stdout)
 //         модуль `import { loadData, runCli } from './population_mortality.js'` (при импорте ничего не запускается).
 // Документация: population_mortality.md
@@ -11,18 +11,8 @@ export const COMMANDS = {
   ages: '<indicator> возрасты (AgeStart) показателя по странам: число и список',
   e0check: 'e0 из m(79) и q(81) по формулам модели против показателя 61, по странам и полам',
   ranges: 'допустимость значений: m>0, 0<q<=1, q(100+)=1, невозрастание e0 и m(100+) по странам и полам',
-  rho: '<t> [iso,..] возраст × страна·пол: r(a,t)/Δe0(t), r = ln m_a(t)/m_a(2025), Δe0 = e0(t) − e0(2025)',
-  rhot: '<iso> <sex> возраст × годы (через запятую): r(a,t)/Δe0(t)',
-  wnorm: '<t> [iso,..] возраст × страна·пол: ρ(a,t)/ρ̄(t), ρ̄ = среднее ρ по группам 15–64; строка de0 = Δe0(t)',
-  wstat: '<t> возраст × (медиана, min, max по 8 странам) отдельно для М и Ж, нормированный профиль',
   rises: 'пары (страна, пол, возраст, год), где m(a) выросла к предыдущему году',
-  wdrift: '<iso> <sex> <t1,t2,..> нормированный профиль по годам + RMS отличия от первого года',
-  levels: 'численность закрытой когорты по ООН: 65+, 85+, 95+, 100+ в 2050, 2075, 2100 по странам (оба пола, людей)',
-  bandnet: 'закрытая когорта, схема A: знаковая ошибка числа смертей по полосам возраста в % от смертей ООН (взаимная компенсация), по странам',
-  pca: 'сколько независимых факторов в изменении ln m(a) во времени: доли дисперсии 1-й и 2-й компонент по рядам и совпадение 1-й компоненты с w~',
-  local: 'локальный профиль w_loc(a) = Δln m_a / среднее Δln m по 15–64 за 5 лет, по корзинам e0 (своего пола): медиана и размах по странам; ищем единую кривую w(a, e0)',
   compare: '<model.json> сравнение выгрузки основной модели (одна страна) с ООН: население и возрастные группы по периодам, смерти, k модели против k схемы A',
-  bandpop: 'знаковая ошибка смертей схемы A по полосам возраста в населении ООН (с рождениями и миграцией), % от смертей ООН, по странам',
   hist: 'этап A: страна × пол: годы, диапазон e0 (с годами), годы-шоки по правилу (скачок Δe0 против соседей) и COVID 2020–2022; 2024+ считается прогнозом ООН',
   drops: '[минимум падения, лет; по умолчанию 1] эпизоды падения e0 (от пика до минимума, 1950–2023) по странам и полам: пик, минимум, падение, год восстановления; для разбора причин',
   wloc: '[W=10] [none — без исключения шоков] этап B, шаг 1: локальный профиль улучшения w_loc(a) по корзинам e0 (35–90), по полам: медиана и межстрановой разброс; окна W лет, только Δe0 >= 1, без шоков',
@@ -31,11 +21,10 @@ export const COMMANDS = {
   devs: '[W=10] этап B, шаг 3: каталог отклонений: самые большие необъяснённые окна (с шоками), устойчивость отклонений страны (две половины), сдвиг страны по e0 против постоянной добавки',
   h4: '[W=10] этап B, шаг 3: гипотеза H4 (расстояние до границы): модели с отрывом ln m страны от лучшей в мире в том же возрасте и годе; в выборке, страна вне выборки, время вне выборки',
   hbins: 'этап A: корзины e0 по 5 лет: число точек (страна·пол·год без шоков) и стран, отдельно по полам; точки только 1950–2023',
-  fit: 'веса схем по полам и странам (E1: все периоды): scheme iso sex age w [v]',
-  mq: 'прямое сравнение m и q с ООН без населения: сводка по схемам, по странам, карты возраст × период (A, PC1)',
-  eval: 'схема × страна × метрики этапа 2 (A, B1/B2, C1/C2, P2, Q2); B2/P2/Q2/C2: страна вне выборки и подгонка по 2025–2069',
-  stab: 'метрика 4: устойчивость при e0 50–100 по схемам (подгонка по всем периодам)',
-  kinks: 'год × средний |вторая разность| e0 и ln m(65): где ряд ломается (узлы интерполяции)',
+  fit: 'веса схем A и C (C — профиль по своей стране и полу, подогнанный по таблицам ООН: верхняя граница, не результат; C1 — по всем периодам): scheme iso sex age w',
+  mq: 'прогноз ООН, 8 стран: прямое сравнение m и q с ООН без населения: сводка по схемам A, C1, C2, по странам, карты возраст × период (A, C1)',
+  eval: 'прогноз ООН, 8 стран: схема × страна × метрики (закрытая когорта 2025, e(65), e(80), S, смерти) для A, C1, C2; C2 — подгонка по 2025–2069',
+  stab: 'прогноз ООН: устойчивость при e0 50–100 по схемам A и C1 (порядок m по возрасту, S в [0; 1,001], m не растёт с e0, e0 достижима)',
 };
 
 export const AGE_N = [1, 4, ...Array(19).fill(5)]; // ширина групп 0, 1–4, 5–9 … 95–99; 100+ открытая
@@ -142,50 +131,13 @@ function ranges(rows, out) {
   }
 }
 
-/** r(a,t)/Δe0(t) для одной страны и пола; массив по 22 возрастам. */
-export function rhoAt(ix, iso, sex, t) {
-  const m0 = ix.get(`79|${iso}|${sex}|2025`), m = ix.get(`79|${iso}|${sex}|${t}`);
-  const de = ix.get(`61|${iso}|${sex}|${t}`) - ix.get(`61|${iso}|${sex}|2025`);
-  return m.map((v, a) => Math.log(v / m0[a]) / de);
-}
 
-function rho(rows, out, t, list) {
-  const ix = index(rows), K = keysOf(rows), isos = list ? list.split(',') : K.iso;
-  out(['age', ...isos.flatMap((i) => K.sex.map((s) => `${i}${s === 1 ? 'M' : 'F'}`))].join('\t'));
-  const cols = isos.flatMap((i) => K.sex.map((s) => rhoAt(ix, i, s, +t)));
-  AGES.forEach((age, a) => out([age, ...cols.map((c) => c[a].toFixed(4))].join('\t')));
-}
 
-function rhot(rows, out, iso, sex, years) {
-  const ix = index(rows), ts = years.split(',').map(Number), cols = ts.map((t) => rhoAt(ix, iso, +sex, t));
-  out(['age', ...ts].join('\t'));
-  AGES.forEach((age, a) => out([age, ...cols.map((c) => c[a].toFixed(4))].join('\t')));
-}
 
-const REF = AGES.map((a) => a >= 15 && a <= 60); // группы 15–19 … 60–64
 
-/** Нормированный профиль ρ(a,t)/среднее ρ по группам 15–64. */
-export function wnormAt(ix, iso, sex, t) {
-  const r = rhoAt(ix, iso, sex, t), ref = r.filter((_, i) => REF[i]).reduce((x, y) => x + y, 0) / REF.filter(Boolean).length;
-  return r.map((v) => v / ref);
-}
-
-function wnorm(rows, out, t, list) {
-  const ix = index(rows), K = keysOf(rows), isos = list ? list.split(',') : K.iso;
-  const cols = isos.flatMap((i) => K.sex.map((s) => [`${i}${s === 1 ? 'M' : 'F'}`, wnormAt(ix, i, s, +t), ix.get(`61|${i}|${s}|${t}`) - ix.get(`61|${i}|${s}|2025`)]));
-  out(['age', ...cols.map((c) => c[0])].join('\t'));
-  out(['de0', ...cols.map((c) => c[2].toFixed(2))].join('\t'));
-  AGES.forEach((age, a) => out([age, ...cols.map((c) => c[1][a].toFixed(2))].join('\t')));
-}
 
 const quant = (v, q) => { const a = [...v].sort((x, y) => x - y), p = (a.length - 1) * q, i = Math.floor(p); return a[i] + (a[Math.min(i + 1, a.length - 1)] - a[i]) * (p - i); };
 
-function wstat(rows, out, t) {
-  const ix = index(rows), K = keysOf(rows);
-  const byS = K.sex.map((s) => K.iso.map((i) => wnormAt(ix, i, s, +t)));
-  out(['age', 'M_med', 'M_min', 'M_max', 'F_med', 'F_min', 'F_max'].join('\t'));
-  AGES.forEach((age, a) => out([age, ...byS.flatMap((c) => { const v = c.map((x) => x[a]); return [quant(v, 0.5), Math.min(...v), Math.max(...v)].map((x) => x.toFixed(2)); })].join('\t')));
-}
 
 function rises(rows, out) {
   const ix = index(rows), K = keysOf(rows);
@@ -196,26 +148,7 @@ function rises(rows, out) {
   }
 }
 
-function wdrift(rows, out, iso, sex, years) {
-  const ix = index(rows), ts = years.split(',').map(Number), cols = ts.map((t) => wnormAt(ix, iso, +sex, t));
-  out(['age', ...ts].join('\t'));
-  AGES.forEach((age, a) => out([age, ...cols.map((c) => c[a].toFixed(2))].join('\t')));
-  out(['rms_vs_first', ...cols.map((c) => Math.sqrt(c.reduce((s, v, a) => s + (v - cols[0][a]) ** 2, 0) / c.length).toFixed(3))].join('\t'));
-}
 
-function kinks(rows, out) {
-  const ix = index(rows), K = keysOf(rows);
-  out(['year', 'mean|d2 e0|', 'mean|d2 ln m65|'].join('\t'));
-  for (let j = 1; j < K.t.length - 1; j++) {
-    let a = 0, b = 0, n = 0;
-    for (const iso of K.iso) for (const sex of K.sex) {
-      const f = (t) => ix.get(`61|${iso}|${sex}|${t}`), g = (t) => Math.log(ix.get(`79|${iso}|${sex}|${t}`)[AGES.indexOf(65)]);
-      const [p, c, nx] = [K.t[j - 1], K.t[j], K.t[j + 1]];
-      a += Math.abs(f(p) - 2 * f(c) + f(nx)); b += Math.abs(g(p) - 2 * g(c) + g(nx)); n++;
-    }
-    out([K.t[j], (a / n).toFixed(4), (b / n).toFixed(5)].join('\t'));
-  }
-}
 
 // ===================== Этап 2: схемы и метрики =====================
 const NP = 15; // периоды 2025–2030 … 2095–2100
@@ -226,7 +159,7 @@ const PS_FIT = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // подгонка «по врем�
 const G = (t) => (t <= 1 ? 0 : t - 1); // группа таблицы -> группа населения
 const meanRef = (w) => REFIDX.reduce((s, i) => s + w[i], 0) / REFIDX.length;
 const avg = (a, b) => a.map((v, i) => (v + b[i]) / 2);
-const clone = (sp) => ({ w: sp.w.slice(), v: sp.v ? sp.v.slice() : null, lev: !!sp.lev });
+const clone = (sp) => ({ w: sp.w.slice() });
 
 /** Таблица дожития по m и q (22 группы): l, d, L. */
 export function lifeTable(m, q) {
@@ -281,8 +214,7 @@ export function buildSeries(ix) {
   return out;
 }
 
-const zOf = (s, tgt) => ((s.e0b + tgt) / 2 - 80) / 10; // уровень e0 схемы L: середина между e0 базы и целью, в десятках лет от 80
-const expo = (sp, k, z = 0) => sp.w.map((x, a) => (sp.lev ? Math.max(0, x + sp.v[a] * z) * k : x * k + (sp.v ? sp.v[a] * k * k : 0)));
+const expo = (sp, k) => sp.w.map((x) => x * k);
 function e0Of(s, E) {
   let l = 1, e = 0;
   for (let a = 0; a < 21; a++) {
@@ -294,7 +226,7 @@ function e0Of(s, E) {
 /** Подбор κ = ln k бисекцией так, чтобы e0 схемы равнялась цели. e0 убывает по κ. */
 export function solveK(s, sp, tgt) {
   let lo = -10, hi = 10;
-  const f = (k) => e0Of(s, expo(sp, k, zOf(s, tgt))) - tgt;
+  const f = (k) => e0Of(s, expo(sp, k)) - tgt;
   if (f(lo) < 0) return { k: lo, ok: false };
   if (f(hi) > 0) return { k: hi, ok: false };
   for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (f(mid) > 0) lo = mid; else hi = mid; }
@@ -302,7 +234,7 @@ export function solveK(s, sp, tgt) {
 }
 /** Таблица схемы для периода: m', q' = 1 − exp(−n_eff·m'), L, S, e(65), e(80). */
 export function schemeAt(s, sp, k, tgt) {
-  const E = expo(sp, k, zOf(s, tgt)), m = s.m0.map((v, a) => v * Math.exp(E[a])), q = qFrom(s.neff, m), tab = lifeTable(m, q);
+  const E = expo(sp, k), m = s.m0.map((v, a) => v * Math.exp(E[a])), q = qFrom(s.neff, m), tab = lifeTable(m, q);
   return { m, q, tab, S: survival(tab.L, m[21]), e65: exAt(tab, 14), e80: exAt(tab, 17), E };
 }
 
@@ -323,45 +255,30 @@ function makeObj(sl, ps, wts) {
   return (sp) => {
     let tot = 0;
     sl.forEach((s, si) => { for (const p of ps) {
-      const { k, ok } = solveK(s, sp, s.per[p].e0t), E = expo(sp, k, zOf(s, s.per[p].e0t)), w = wts[si][p], r = s.per[p].r;
+      const { k, ok } = solveK(s, sp, s.per[p].e0t), E = expo(sp, k), w = wts[si][p], r = s.per[p].r;
       for (let t = 0; t < 22; t++) tot += w[t] * Math.abs(E[t] - r[t]);
       if (!ok) tot += 1;
     } });
     return tot / sl.length;
   };
 }
-function irls(r, k, W, x2s) { // min Σ W|r − w x1 − v x2|, x1 = κ, x2 = κ² (Q) или κ·z (L)
-  let w = 0, v = 0;
-  for (let it = 0; it < 30; it++) {
-    let a11 = 1e-9, a12 = 0, a22 = 1e-9, b1 = 0, b2 = 0;
-    for (let i = 0; i < r.length; i++) {
-      const x1 = k[i], x2 = x2s[i], u = W[i] / Math.max(Math.abs(r[i] - w * x1 - v * x2), 1e-4);
-      a11 += u * x1 * x1; a12 += u * x1 * x2; a22 += u * x2 * x2; b1 += u * x1 * r[i]; b2 += u * x2 * r[i];
-    }
-    const det = a11 * a22 - a12 * a12; if (Math.abs(det) < 1e-18) break;
-    w = (b1 * a22 - b2 * a12) / det; v = (a11 * b2 - a12 * b1) / det;
-  }
-  return [w, v];
-}
 const clampW = (x) => Math.max(0, Math.min(6, x)); // w ≥ 0: m не растёт с ростом e0
-/** Профиль w (вид 'B') или w и v (вид 'Q'): чередование «κ по e0» ↔ «профиль по ошибке m», затем подгонка по координатам. */
-export function fitProfile(sl, ps, kind) {
+/** Профиль w по ряду(ам): чередование «κ по e0» ↔ «профиль по ошибке m (взвешенная медиана)», затем подгонка по координатам. Верхняя граница: подгонка по таблицам ООН той же страны. */
+export function fitProfile(sl, ps) {
   const wts = weightsFor(sl, ps), obj = makeObj(sl, ps, wts);
-  let sp = { w: WA.slice(), v: kind !== 'B' ? Array(22).fill(0) : null, lev: kind === 'L' };
-  if (kind !== 'B') sp = { w: fitProfile(sl, ps, 'B').sp.w.slice(), v: Array(22).fill(0), lev: kind === 'L' }; // старт Q и L — решение B
+  let sp = { w: WA.slice() };
   let best = obj(sp), bs = clone(sp);
   for (let it = 0; it < 40; it++) {
-    const ks = sl.map((s) => ps.map((p) => solveK(s, sp, s.per[p].e0t).k)), nw = sp.w.slice(), nv = sp.v ? sp.v.slice() : null;
+    const ks = sl.map((s) => ps.map((p) => solveK(s, sp, s.per[p].e0t).k)), nw = sp.w.slice();
     for (let a = 0; a < 22; a++) {
-      const r = [], k = [], W = [], x2 = [];
-      sl.forEach((s, si) => ps.forEach((p, pi) => { const kk = ks[si][pi], ww = wts[si][p][a]; if (Math.abs(kk) > 1e-6 && ww > 0) { r.push(s.per[p].r[a]); k.push(kk); W.push(ww); x2.push(kind === 'L' ? kk * zOf(s, s.per[p].e0t) : kk * kk); } }));
+      const r = [], k = [], W = [];
+      sl.forEach((s, si) => ps.forEach((p, pi) => { const kk = ks[si][pi], ww = wts[si][p][a]; if (Math.abs(kk) > 1e-6 && ww > 0) { r.push(s.per[p].r[a]); k.push(kk); W.push(ww); } }));
       if (!r.length) continue;
-      if (kind === 'B') nw[a] = clampW(wmedian(r.map((x, i) => x / k[i]), W.map((x, i) => x * Math.abs(k[i]))));
-      else { const [w, v] = irls(r, k, W, x2); nw[a] = clampW(w); nv[a] = Math.max(-2, Math.min(2, v)); }
+      nw[a] = clampW(wmedian(r.map((x, i) => x / k[i]), W.map((x, i) => x * Math.abs(k[i]))));
     }
     let acc = false; // демпфированный шаг: α = 1, ½, ¼, ⅒
     for (const al of [1, 0.5, 0.25, 0.1]) {
-      const c2 = { w: sp.w.map((x, i) => x + al * (nw[i] - x)), v: sp.v ? sp.v.map((x, i) => x + al * (nv[i] - x)) : null, lev: sp.lev }, o = obj(c2);
+      const c2 = { w: sp.w.map((x, i) => x + al * (nw[i] - x)) }, o = obj(c2);
       if (o < best - 1e-10) { best = o; bs = c2; sp = c2; acc = true; break; }
     }
     if (!acc) break;
@@ -370,31 +287,10 @@ export function fitProfile(sl, ps, kind) {
     for (let a = 0; a < 22; a++) for (const sg of [1, -1]) {
       const tr = clone(bs); tr.w[a] = Math.max(0, tr.w[a] + sg * d); const o = obj(tr); if (o < best - 1e-10) { best = o; bs = tr; }
     }
-    if (kind !== 'B') for (let a = 0; a < 22; a++) for (const sg of [1, -1]) {
-      const tr = clone(bs); tr.v[a] += sg * d / 4; const o = obj(tr); if (o < best - 1e-10) { best = o; bs = tr; }
-    }
   }
   const c = 1 / meanRef(bs.w);
-  bs = { w: bs.w.map((x) => x * c), v: bs.v ? bs.v.map((x) => x * (bs.lev ? c : c * c)) : null, lev: bs.lev };
+  bs = { w: bs.w.map((x) => x * c) };
   return { sp: bs, obj: best };
-}
-/** Параметрическая схема P: c0 (0–14), 1 (15–64), c1 (65–79), c2 (80), линейно к c3 (100+). */
-export const pToW = (c) => AGES.map((a) => Math.max(0, a <= 10 ? c[0] : a <= 60 ? 1 : a <= 75 ? c[1] : a === 80 ? c[2] : a < 100 ? c[2] + (c[3] - c[2]) * (a - 80) / 20 : c[3]));
-function nelderMead(f, x0, st, iters = 250) {
-  const n = x0.length; let P = [x0.slice(), ...x0.map((_, i) => x0.map((v, j) => (i === j ? v + st : v)))], F = P.map(f);
-  for (let it = 0; it < iters; it++) {
-    const o = F.map((_, i) => i).sort((a, b) => F[a] - F[b]); P = o.map((i) => P[i]); F = o.map((i) => F[i]);
-    const c = P[0].map((_, j) => P.slice(0, n).reduce((s, p) => s + p[j], 0) / n), at = (t) => c.map((v, j) => v + t * (P[n][j] - v));
-    const xr = at(-1), fr = f(xr);
-    if (fr < F[0]) { const xe = at(-2), fe = f(xe); if (fe < fr) { P[n] = xe; F[n] = fe; } else { P[n] = xr; F[n] = fr; } }
-    else if (fr < F[n - 1]) { P[n] = xr; F[n] = fr; }
-    else { const xc = at(0.5), fc = f(xc); if (fc < F[n]) { P[n] = xc; F[n] = fc; } else for (let i = 1; i <= n; i++) { P[i] = P[0].map((v, j) => v + 0.5 * (P[i][j] - v)); F[i] = f(P[i]); } }
-  }
-  const b = F.indexOf(Math.min(...F)); return { x: P[b], f: F[b] };
-}
-export function fitP(sl, ps) {
-  const obj = makeObj(sl, ps, weightsFor(sl, ps)), r = nelderMead((c) => obj({ w: pToW(c), v: null }), [1.5, 1, 1, 0.1], 0.3);
-  return { sp: { w: pToW(r.x), v: null }, c: r.x, obj: r.f };
 }
 
 // ---- метрики ----
@@ -466,22 +362,14 @@ export function aggErr(ss, errs, ps, kind) {
   return [tot.all, ...tot.band, tot.w].map((x) => x[0] / x[1]);
 }
 
-/** Подгонка всех схем (по полу): возвращает specs[схема][метка_оценки][iso] = [spМ, spЖ]. */
+/** Схемы на прогнозе ООН: A (нынешняя) и C — профиль по своей стране и полу, подогнанный по таблицам ООН (верхняя граница, не результат). C1 — по всем периодам, C2 — по 2025–2069. Возвращает specs[схема][iso] = [spМ, spЖ]. */
 export function fitAll(series, log = () => {}) {
-  const bySex = (sx) => series.filter((s) => s.sex === sx), isos = [...new Set(series.map((s) => s.iso))];
-  const res = { A: {}, B1: {}, B2: {}, C1: {}, C2: {}, P1: {}, P2: {}, PC1: {}, PC2: {}, Q1: {}, Q2: {}, L1: {}, L2: {} };
+  const isos = [...new Set(series.map((s) => s.iso))], res = { A: {}, C1: {}, C2: {} };
   const put = (name, iso, sx, sp) => { (res[name][iso] ||= [null, null])[sx - 1] = sp; };
-  for (const sx of [1, 2]) {
-    const all = bySex(sx);
-    const b1 = fitProfile(all, PS_ALL, 'B'), p1 = fitP(all, PS_ALL), q1 = fitProfile(all, PS_ALL, 'Q'), l1 = fitProfile(all, PS_ALL, 'L'); log(`pooled sex ${sx}`);
-    for (const iso of isos) {
-      const own = all.filter((s) => s.iso === iso), rest = all.filter((s) => s.iso !== iso);
-      put('A', iso, sx, { w: WA, v: null });
-      put('B1', iso, sx, b1.sp); put('P1', iso, sx, p1.sp); put('Q1', iso, sx, q1.sp); put('L1', iso, sx, l1.sp);
-      put('C1', iso, sx, fitProfile(own, PS_ALL, 'B').sp); put('PC1', iso, sx, fitP(own, PS_ALL).sp); put('PC2', iso, sx, fitP(own, PS_FIT).sp); put('C2', iso, sx, fitProfile(own, PS_FIT, 'B').sp);
-      put('B2', iso, sx, fitProfile(rest, PS_FIT, 'B').sp); put('P2', iso, sx, fitP(rest, PS_FIT).sp); put('Q2', iso, sx, fitProfile(rest, PS_FIT, 'Q').sp); put('L2', iso, sx, fitProfile(rest, PS_FIT, 'L').sp);
-      log(`${iso} ${sx}`);
-    }
+  for (const sx of [1, 2]) for (const iso of isos) {
+    const own = series.filter((s) => s.sex === sx && s.iso === iso);
+    put('A', iso, sx, { w: WA }); put('C1', iso, sx, fitProfile(own, PS_ALL).sp); put('C2', iso, sx, fitProfile(own, PS_FIT).sp);
+    log(`${iso} ${sx}`);
   }
   return res;
 }
@@ -517,10 +405,10 @@ function stage2(rows, out, cmd) {
   const isos = [...new Set(series.map((s) => s.iso))], pair = (iso) => series.filter((s) => s.iso === iso);
   if (cmd === 'fit') {
     out(['scheme', 'iso', 'sex', 'age', 'w', 'v'].join('\t'));
-    for (const sc of ['A', 'B1', 'C1', 'PC1', 'P1', 'Q1', 'L1']) for (const iso of isos) { if (sc !== 'C1' && sc !== 'PC1' && iso !== isos[0]) continue;
-      for (const sx of [1, 2]) specs[sc][iso][sx - 1].w.forEach((w, a) => out([sc, sc === 'C1' || sc === 'PC1' ? iso : 'ALL', sx, AGES[a], w.toFixed(3), specs[sc][iso][sx - 1].v ? specs[sc][iso][sx - 1].v[a].toFixed(4) : ''].join('\t'))); }
+    for (const sc of ['A', 'C1']) for (const iso of isos) { if (sc !== 'C1' && iso !== isos[0]) continue;
+      for (const sx of [1, 2]) specs[sc][iso][sx - 1].w.forEach((w, a) => out([sc, sc === 'C1' ? iso : 'ALL', sx, AGES[a], w.toFixed(3), specs[sc][iso][sx - 1].v ? specs[sc][iso][sx - 1].v[a].toFixed(4) : ''].join('\t'))); }
   } else if (cmd === 'mq') {
-    const SC = ['A', 'B1', 'B2', 'C1', 'C2', 'P2', 'PC1', 'PC2', 'L1', 'L2'], E = {};
+    const SC = ['A', 'C1', 'C2'], E = {};
     for (const sc of SC) E[sc] = series.map((x) => relErrors(x, specs[sc][x.iso][x.sex - 1]));
     const late = [9, 10, 11, 12, 13, 14];
     out(['#summary', 'm: средний модуль отклонения от ООН, %; q: то же для q (группы 0…95–99); полосы по возрасту; w — вес смертей ООН'].join('\t'));
@@ -535,19 +423,19 @@ function stage2(rows, out, cmd) {
     out(''); out(['#map', 'знаковое отклонение m и q от ООН, %, среднее по полам; столбцы — середины периодов'].join('\t'));
     const mids = [0, 2, 5, 8, 11, 14];
     out(['scheme', 'iso', 'metric', 'age', ...mids.map((p) => 2027.5 + 5 * p)].join('\t'));
-    for (const sc of ['A', 'PC1']) for (const iso of isos) for (const kd of ['m', 'q']) {
+    for (const sc of ['A', 'C1']) for (const iso of isos) for (const kd of ['m', 'q']) {
       const idx = series.map((x, i) => (x.iso === iso ? i : -1)).filter((i) => i >= 0);
       for (let t = 0; t < (kd === 'm' ? 22 : 21); t++)
         out([sc, iso, kd, AGES[t], ...mids.map((p) => f2(100 * idx.reduce((a, i) => a + (kd === 'm' ? E[sc][i].relM[p][t] : E[sc][i].relQ[p][t]), 0) / idx.length, 1))].join('\t'));
     }
   } else if (cmd === 'eval') {
     out(['scheme', 'iso', ...METRIC_COLS].join('\t'));
-    for (const sc of ['A', 'B1', 'B2', 'C1', 'C2', 'P2', 'PC1', 'PC2', 'L1', 'L2', 'Q2']) for (const iso of isos)
+    for (const sc of ['A', 'C1', 'C2']) for (const iso of isos)
       out([sc, iso, ...metricRow(metricsCountry(pair(iso), specs[sc][iso])).map((x) => f2(x, 3))].join('\t'));
   } else {
     out(['scheme', 'n', 'unreach', 'monoViol', 'sBad', 'ageNonMono', 'maxJump', 'firstFail'].join('\t'));
     const BK = {};
-    for (const sc of ['A', 'B1', 'C1', 'P1', 'PC1', 'Q1', 'L1']) {
+    for (const sc of ['A', 'C1']) {
       const bk = (BK[sc] = {});
       const t = { n: 0, unreach: 0, monoViol: 0, sBad: 0, ageNonMono: 0, maxJump: 0, firstFail: Infinity };
       for (const iso of isos) pair(iso).forEach((s) => { const r = stability(s, specs[sc][iso][s.sex - 1], bk); for (const k of Object.keys(t)) t[k] = k === 'maxJump' ? Math.max(t[k], r[k]) : k === 'firstFail' ? Math.min(t[k], r[k]) : t[k] + r[k]; });
@@ -559,61 +447,9 @@ function stage2(rows, out, cmd) {
 }
 
 
-/** Знаковая ошибка числа смертей схемы A по полосам возраста в закрытой когорте, % от смертей ООН; показывает компенсацию ошибок по возрастам. */
-function bandnet(rows, out) {
-  const ser = buildSeries(index(rows)), A = { w: WA, v: null }, B = [[0, 2, '0-14'], [3, 12, '15-64'], [13, 16, '65-84'], [17, 20, '85+']];
-  out(['iso', 'periods', ...B.map((b) => `err_${b[2]}%`), 'net%', 'sum_abs%'].join('\t'));
-  for (const iso of [...new Set(ser.map((x) => x.iso))]) for (const [lab, ps] of [['2025-2100', PS_ALL], ['2070-2100', [9, 10, 11, 12, 13, 14]]]) {
-    const num = B.map(() => 0); let den = 0;
-    for (const s of ser.filter((x) => x.iso === iso)) for (const p of ps) {
-      const pr = s.per[p], { k } = solveK(s, A, pr.e0t), sc = schemeAt(s, A, k, pr.e0t);
-      for (let g = 0; g < 21; g++) { den += pr.N[g] * (1 - pr.S[g]); B.forEach((b, bi) => { if (g >= b[0] && g <= b[1]) num[bi] += pr.N[g] * (pr.S[g] - sc.S[g]); }); }
-    }
-    const e = num.map((x) => 100 * x / den);
-    out([iso, lab, ...e.map((x) => f2(x)), f2(e.reduce((a, b) => a + b, 0)), f2(e.reduce((a, b) => a + Math.abs(b), 0))].join('\t'));
-  }
-}
-
-/** Главные компоненты матрицы r(t,a) = ln m_a(t)/m_a(2025) по годам 2026–2100 (без центрирования): доли дисперсии и сравнение 1-й компоненты с w~. */
-function pca(rows, out) {
-  const ix = index(rows);
-  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
-  out(['iso', 'sex', 'ages', 'PC1%', 'PC1+2%', 'PC1+2+3%', 'maxAbs(PC1/ref - w~)'].join('\t'));
-  for (const iso of ['CHN', 'DEU', 'FRA', 'GBR', 'IND', 'JPN', 'RUS', 'USA']) for (const sex of [1, 2]) for (const [lab, a0] of [['0-100+', 0], ['15-100+', 4]]) {
-    const m0 = ix.get(`79|${iso}|${sex}|2025`), X = [];
-    for (let y = 2026; y <= 2100; y++) { const m = ix.get(`79|${iso}|${sex}|${y}`); X.push(m.map((v, a) => (a >= a0 ? Math.log(v / m0[a]) : 0))); }
-    const n = 22, C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => X.reduce((s, r) => s + r[i] * r[j], 0)));
-    const tot = C.reduce((s, r, i) => s + r[i], 0), ev = [], vec = [];
-    for (let c = 0; c < 3; c++) {
-      let v = Array.from({ length: n }, (_, i) => (i >= a0 ? 1 : 0));
-      for (let it = 0; it < 500; it++) { const w = C.map((r) => dot(r, v)), nr = Math.sqrt(dot(w, w)); v = w.map((x) => x / nr); }
-      const lam = dot(C.map((r) => dot(r, v)), v); ev.push(lam); vec.push(v);
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) C[i][j] -= lam * v[i] * v[j];
-    }
-    const sgn = vec[0].reduce((s, x) => s + x, 0) < 0 ? -1 : 1, pc = vec[0].map((x) => sgn * x), refm = REFIDX.reduce((s, i) => s + pc[i], 0) / REFIDX.length;
-    const wt = wnormAt(ix, iso, sex, 2100);
-    out([iso, sex, lab, f2(100 * ev[0] / tot, 2), f2(100 * (ev[0] + ev[1]) / tot, 2), f2(100 * (ev[0] + ev[1] + ev[2]) / tot, 2),
-      f2(Math.max(...pc.map((x, a) => (a >= Math.max(a0, 4) ? Math.abs(x / refm - wt[a]) : 0))), 2)].join('\t'));
-  }
-}
 
 
-/** Локальный (за 5 лет) профиль относительного снижения ln m по корзинам e0: единая ли кривая w(a, e0) у разных стран. */
-function local(rows, out) {
-  const ix = index(rows), SEL = [0, 1, 3, 5, 7, 9, 12, 14, 16, 17, 18, 19, 20, 21], pts = [];
-  for (const iso of ['CHN', 'DEU', 'FRA', 'GBR', 'IND', 'JPN', 'RUS', 'USA']) for (const sex of [1, 2]) for (let y = 2025; y < 2100; y += 5) {
-    const a = ix.get(`79|${iso}|${sex}|${y}`), b = ix.get(`79|${iso}|${sex}|${y + 5}`), d = a.map((v, i) => Math.log(b[i] / v));
-    const ref = REFIDX.reduce((s, i) => s + d[i], 0) / REFIDX.length;
-    pts.push({ iso, sex, e: (ix.get(`61|${iso}|${sex}|${y}`) + ix.get(`61|${iso}|${sex}|${y + 5}`)) / 2, w: d.map((x) => x / ref) });
-  }
-  out(['e0bin', 'n', 'nCountries', 'stat', ...SEL.map((i) => `a${AGES[i]}`)].join('\t'));
-  for (const lo of [65, 70, 75, 80, 85, 90]) {
-    const bin = pts.filter((p) => p.e >= lo && p.e < lo + 5); if (!bin.length) continue;
-    const nc = new Set(bin.map((p) => p.iso)).size;
-    for (const [st, f] of [['median', (v) => quant(v, 0.5)], ['min', (v) => Math.min(...v)], ['max', (v) => Math.max(...v)]])
-      out([`${lo}-${lo + 5}`, bin.length, nc, st, ...SEL.map((i) => f2(f(bin.map((p) => p.w[i]))))].join('\t'));
-  }
-}
+
 
 
 /** Сравнение выгрузки основной модели (JSON одной страны) с ООН. */
@@ -634,17 +470,6 @@ function compare(rows, out, jsonPath) {
   });
 }
 
-/** Знаковая ошибка смертей схемы A по полосам возраста в населении ООН: вес — смерти по населению ООН и m ООН. */
-function bandpop(rows, out) {
-  const ser = buildSeries(index(rows)), A = { w: WA, v: null }, B = [[0, 3, '0-14'], [4, 13, '15-64'], [14, 17, '65-84'], [18, 21, '85+']];
-  out(['iso', 'periods', ...B.map((b) => `err_${b[2]}%`), 'net%', 'sum_abs%'].join('\t'));
-  for (const iso of [...new Set(ser.map((x) => x.iso))]) for (const [lab, ps] of [['2025-2100', PS_ALL], ['2070-2100', [9, 10, 11, 12, 13, 14]]]) {
-    const num = B.map(() => 0); let den = 0;
-    for (const s of ser.filter((x) => x.iso === iso)) { const E = relErrors(s, A); for (const p of ps) s.per[p].Dp.forEach((D, t) => { den += D; B.forEach((b, bi) => { if (t >= b[0] && t <= b[1]) num[bi] += D * E.relM[p][t]; }); }); }
-    const e = num.map((x) => 100 * x / den);
-    out([iso, lab, ...e.map((x) => f2(x)), f2(e.reduce((a, b) => a + b, 0)), f2(e.reduce((a, b) => a + Math.abs(b), 0))].join('\t'));
-  }
-}
 
 
 // ---- этап A: история ----
@@ -890,11 +715,6 @@ export function runCli(args, out = console.log) {
   else if (cmd === 'ages') ages(rows, out, rest[0]);
   else if (cmd === 'e0check') e0check(rows, out);
   else if (cmd === 'ranges') ranges(rows, out);
-  else if (cmd === 'kinks') kinks(rows, out);
-  else if (cmd === 'levels') { const ser = buildSeries(index(rows)); out(['iso', ...Object.keys(GRP).flatMap((g) => [2050, 2075, 2100].map((y) => `${g}+_${y}`))].join('\t'));
-    for (const iso of [...new Set(ser.map((x) => x.iso))]) { const ss = ser.filter((x) => x.iso === iso);
-      out([iso, ...Object.keys(GRP).flatMap((g) => [10, 15, 15].map((_, k) => [5, 10, 15][k]).map((p) => Math.round(ss.reduce((t, x) => t + x.N[p].slice(GRP[g]).reduce((a, b) => a + b, 0), 0))))].join('\t')); } }
-  else if (cmd === 'bandnet') bandnet(rows, out);
   else if (cmd === 'hist') hist(rows, out);
   else if (cmd === 'hbins') hbins(rows, out);
   else if (cmd === 'devs') devs(rows, out, rest[0]);
@@ -904,16 +724,8 @@ export function runCli(args, out = console.log) {
   else if (cmd === 'attrib') attrib(rows, out, rest[0], rest[1]);
   else if (cmd === 'drops') drops(rows, out, rest[0]);
   else if (cmd === 'compare') compare(rows, out, rest[0]);
-  else if (cmd === 'bandpop') bandpop(rows, out);
-  else if (cmd === 'local') local(rows, out);
-  else if (cmd === 'pca') pca(rows, out);
   else if (cmd === 'fit' || cmd === 'eval' || cmd === 'stab' || cmd === 'mq') stage2(rows, out, cmd);
-  else if (cmd === 'wnorm') wnorm(rows, out, rest[0], rest[1]);
-  else if (cmd === 'wstat') wstat(rows, out, rest[0]);
   else if (cmd === 'rises') rises(rows, out);
-  else if (cmd === 'wdrift') wdrift(rows, out, rest[0], rest[1], rest[2]);
-  else if (cmd === 'rho') rho(rows, out, rest[0], rest[1]);
-  else if (cmd === 'rhot') rhot(rows, out, rest[0], rest[1], rest[2]);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) runCli(process.argv.slice(2));
